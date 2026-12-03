@@ -1,0 +1,22 @@
+{
+  "deployment": "dpl_9hxUQMgdnKjemb7Yf2aGKPmB7MZg",
+  "state": "READY",
+  "url": "https://crm-sepia-xi.vercel.app/dashboard/inbox",
+  "source_verified": [
+    "docs/schema-drafts/business-sms-sends.sql",
+    "src/app/api/inbox/business/conversations/route.ts",
+    "src/app/api/inbox/business/messages/route.ts",
+    "src/app/api/inbox/business/send/route.ts",
+    "src/app/dashboard/inbox/page.tsx",
+    "src/components/inbox/business-inbox.tsx",
+    "src/components/inbox/inbox-tabs.tsx",
+    "src/lib/sms/business-access.ts",
+    "src/lib/sms/business-config.ts",
+    "src/lib/sms/business-send.ts",
+    "src/lib/sms/business-store.ts",
+    "src/lib/sms/business-twilio.ts",
+    "tests/business-inbox-api.test.ts",
+    "tests/business-inbox-ui.test.tsx",
+    "tests/business-store.test.ts"
+  ]
+}
