@@ -1,8 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { FormEvent } from "react";
 import { followUpSchema } from "@/lib/leads/validation";
 import type { WorkspaceTask } from "./lead-workspace";
+import { VoiceNoteButton, type VoiceNoteResult } from "@/components/voice/voice-note-button";
 const control = "min-h-11 w-full min-w-0 rounded-lg border border-border px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-primary";
 const button = "min-h-11 rounded-lg bg-primary px-4 py-2 text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary";
 export function LeadFollowUps({ leadId, initialTasks, currentUserId }: { leadId: string; initialTasks: WorkspaceTask[]; currentUserId: string }) {
@@ -13,6 +14,12 @@ export function LeadFollowUps({ leadId, initialTasks, currentUserId }: { leadId:
   const [completing, setCompleting] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const applyVoice = useCallback((patch: VoiceNoteResult) => {
+    if (patch.followUpNote !== undefined) { setNote(patch.followUpNote); setMessage(""); }
+    if (patch.followUpAt !== undefined) setDue(patch.followUpAt);
+    if (patch.notes !== undefined && patch.followUpNote === undefined) { setNote(patch.notes); setMessage(""); }
+  }, []);
+  const voiceSnapshot = useCallback(() => ({ followUpNote: note, followUpDue: due }), [note, due]);
   async function add(event: FormEvent) {
     event.preventDefault();
     if (adding || completing) return;
@@ -44,6 +51,14 @@ export function LeadFollowUps({ leadId, initialTasks, currentUserId }: { leadId:
     <h2 className="text-lg font-semibold">Open follow-ups ({tasks.length})</h2>
     <form onSubmit={add} noValidate className="mt-4 space-y-4" aria-busy={adding}>
       <fieldset disabled={adding || completing !== null} className="min-w-0 space-y-4">
+        <VoiceNoteButton
+          leadId={leadId}
+          getSnapshot={voiceSnapshot}
+          onApply={applyVoice}
+          capabilities={{ callNotes: false, followUp: true }}
+          disabled={adding || completing !== null}
+          controlClassName={button + " border border-primary bg-white text-primary"}
+        />
         <label className="block text-sm font-medium">Follow-up note
           <textarea className={`${control} min-h-24`} value={note} maxLength={2000} onChange={e => setNote(e.target.value)} />
         </label>

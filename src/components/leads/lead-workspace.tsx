@@ -1,7 +1,8 @@
 "use client";
 import { LeadFollowUps } from "./lead-follow-ups";
 import { LeadOrganizers } from "./lead-organizers";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { VoiceNoteButton, type VoiceNoteResult } from "@/components/voice/voice-note-button";
 import type { FormEvent } from "react";
 import type { Lead, Task } from "@prisma/client";
 import { SDR_STATUSES } from "@/lib/leads/constants";
@@ -30,6 +31,13 @@ export function LeadWorkspace({ lead, initialTasks, currentUserId, embedded = fa
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, saving]);
   function change(key: string, value: string) { setDraft(d => ({ ...d, [key]: value })); setMessage(""); }
+  const applyVoiceNotes = useCallback((patch: VoiceNoteResult) => {
+    if (patch.notes !== undefined) {
+      setDraft(d => ({ ...d, callNotes: patch.notes! }));
+      setMessage("");
+    }
+  }, []);
+  const voiceSnapshot = useCallback(() => ({ callNotes: draft.callNotes }), [draft.callNotes]);
   async function save(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
@@ -77,6 +85,15 @@ export function LeadWorkspace({ lead, initialTasks, currentUserId, embedded = fa
               </select>
             </label>
           </div>
+          <VoiceNoteButton
+            leadId={lead.id}
+            businessName={lead.businessName ?? undefined}
+            getSnapshot={voiceSnapshot}
+            onApply={applyVoiceNotes}
+            capabilities={{ callNotes: true, followUp: false }}
+            disabled={saving}
+            controlClassName={button + " border border-primary bg-white text-primary"}
+          />
           <label className="block text-sm font-medium">Call notes
             <textarea aria-label="Call notes" className={`${control} min-h-36`} value={draft.callNotes} maxLength={20000} onChange={e => change("callNotes", e.target.value)} />
           </label>

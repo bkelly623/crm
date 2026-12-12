@@ -1,7 +1,8 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { filterControl } from "@/components/leads/organizer-select";
 import { followUpSchema, leadEditSchema } from "@/lib/leads/validation";
+import { VoiceNoteButton, type VoiceNoteResult } from "@/components/voice/voice-note-button";
 
 // Bound transport AND response decoding; late responses cannot clear newer drafts.
 async function writeDraft(url: string, method: "PATCH" | "POST", body: unknown) {
@@ -79,6 +80,12 @@ export function InlineLeadWork({ leadId, onClose, onLeave, onSettled, disarmRef 
     } catch { if (alive.current) setError("Could not confirm follow-up creation. Your draft is kept. Check Follow-ups before retrying to avoid a duplicate."); }
     finally { pending.current = false; if (alive.current) setSaving(false); }
   }
+  const applyVoice = useCallback((patch: VoiceNoteResult) => {
+    if (patch.notes !== undefined) { setNotes(patch.notes); setMessage(""); }
+    if (patch.followUpNote !== undefined) { setNote(patch.followUpNote); setMessage(""); }
+    if (patch.followUpAt !== undefined) setDue(patch.followUpAt);
+  }, []);
+  const voiceSnapshot = useCallback(() => ({ callNotes: notes, followUpNote: note, followUpDue: due }), [notes, note, due]);
   const dirty = notes !== saved;
   const taskDirty = Boolean(note || due);
   const settled = !saving && !dirty && !taskDirty;
@@ -102,6 +109,7 @@ export function InlineLeadWork({ leadId, onClose, onLeave, onSettled, disarmRef 
   }, [dirty, taskDirty, saving, onLeave, disarmRef]);
   return <section className="mt-4 space-y-3" aria-label="Inline lead work">
     <p>Automatic next lead is paused while notes are open. This call stays connected. Save or close notes to continue the list after the call has settled. Pause or End session stops the list instead.</p>
+    <VoiceNoteButton leadId={leadId} getSnapshot={voiceSnapshot} onApply={applyVoice} disabled={!loaded || saving} controlClassName={filterControl} />
     <label className="block">Call notes<textarea aria-label="Call notes" className={filterControl + " min-h-32"} value={notes} maxLength={20000} disabled={!loaded || saving} onChange={e => { setNotes(e.target.value); setMessage(""); }} /></label>
 
     <button className={filterControl} disabled={!loaded || saving || !dirty} onClick={() => void save()}>{saving ? "Saving notes…" : "Save notes"}</button>
