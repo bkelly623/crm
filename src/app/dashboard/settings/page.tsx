@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getCurrentProfile } from "@/lib/auth";
 import { formatRole } from "@/lib/utils";
 import { SettingsForm } from "./settings-form";
@@ -28,6 +29,12 @@ export default async function SettingsPage() {
           </div>
         </dl>
       </section>
+
+      {profile.role === "admin" && (
+        <Link href="/dashboard/settings/email" className="mt-6 block rounded-xl border border-border bg-white p-4 text-sm font-medium">
+          Email connection (Zoho Mail)
+        </Link>
+      )}
 
       <SettingsForm profile={profile} />
     </div>

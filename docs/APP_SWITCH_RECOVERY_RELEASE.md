@@ -1,0 +1,8 @@
+# Recovery release — 2026-11-13
+Production dpl_ET7QByg1BuwZaotMgBA7ef8z2fHE, https://crm-sepia-xi.vercel.app, independently inspected READY with both canonical aliases. Public login200; unauthenticated call route redirects login as expected. Live chunk /_next/static/chunks/3145-2e39b38041a9027b.js returned200 with mic-track and resumeRemoteAudio implementation markers.
+
+Parent verification: initial full run 1223 pass /1 inline-email UI failure (missing input immediately after click). Unchanged isolated test passed; unchanged full run with maxWorkers2 passed1224 tests/113files. Typecheck, full lint, production build passed. No assertion weakened. Vercel production build passed independently.
+
+Released cumulative authorized stale-call recovery and bounded same-call audio recovery: automatic identity-bound reconciliation/refetches restore eligibility/inventory, never clear unknown genuine live calls. Audio paused-element recovery and foreground ended-microphone-track reacquisition; mic/visibility enum telemetry; reviewed teardown/pending-capture/mute races corrected. Recording behavior unchanged. No provider configuration/DB migration/test calls/client activation.
+
+NOT RESOLVED: continuous outgoing microphone while Android browser is backgrounded. Foreground ended-track recovery does not prevent live-track silencing. Browser telemetry cannot prove audio audibility or OS cause. No physical handset acceptance. Native phone bridge is only a proposal, not built. Do not say app-switch microphone problem is fixed. Reload only OFF CALL to obtain new browser bundle; no forced client reload.

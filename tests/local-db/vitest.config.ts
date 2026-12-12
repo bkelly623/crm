@@ -6,6 +6,7 @@ configureLocalDatabase(); // Fail closed before importing app modules or constru
 export default defineConfig({
   root: fileURLToPath(new URL("../../", import.meta.url)),
   envDir: false,
+  esbuild: { jsx: "automatic" },
   resolve: { alias: { "@": fileURLToPath(new URL("../../src", import.meta.url)) } },
   test: {
     include: ["tests/local-db/*.integration.ts"],

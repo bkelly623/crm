@@ -2,32 +2,23 @@
 import { useEffect, useRef, useState } from "react";
 import { BrowserDialer } from "./browser-dialer";
 import { browserDependencies } from "./voice-sdk-adapter";
+import { misconfiguredVoiceDependencies, telnyxBrowserDependencies } from "./telnyx-sdk-adapter";
+import { bindDialerPageLifecycle } from "./page-lifecycle";
 
-export function useBrowserDialer() {
+export function useBrowserDialer(provider: "twilio" | "telnyx" | "invalid" = "twilio") {
   const controller = useRef<BrowserDialer | null>(null);
   const [snapshot, setSnapshot] = useState(() => new BrowserDialer(browserDependencies).snapshot);
   useEffect(() => {
     // A fresh controller per effect also handles React StrictMode remounts.
-    const dialer = new BrowserDialer(browserDependencies);
+    const dependencies = provider === "telnyx" ? telnyxBrowserDependencies : provider === "invalid" ? misconfiguredVoiceDependencies : browserDependencies;
+    const dialer = new BrowserDialer(dependencies);
     controller.current = dialer;
     const unsubscribe = dialer.subscribe(() => setSnapshot(dialer.snapshot));
+    const lifecycle = bindDialerPageLifecycle(dialer);
     void dialer.recover();
-    const interrupt = () => dialer.interrupt();
-    const visibility = () => { if (document.visibilityState !== "visible") interrupt(); };
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (dialer.snapshot.locked) { event.preventDefault(); event.returnValue = ""; }
-    };
-    window.addEventListener("offline", interrupt);
-    window.addEventListener("pagehide", interrupt);
-    window.addEventListener("beforeunload", beforeUnload);
-    document.addEventListener("visibilitychange", visibility);
     return () => {
-      unsubscribe(); dialer.dispose(); controller.current = null;
-      window.removeEventListener("offline", interrupt);
-      window.removeEventListener("pagehide", interrupt);
-      window.removeEventListener("beforeunload", beforeUnload);
-      document.removeEventListener("visibilitychange", visibility);
+      lifecycle.dispose(); unsubscribe(); dialer.dispose(); controller.current = null;
     };
-  }, []);
+  }, [provider]);
   return { snapshot, controller };
 }

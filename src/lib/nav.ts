@@ -9,7 +9,9 @@ export type NavIconName =
   | "filter"
   | "clock"
   | "settings"
-  | "users";
+  | "users"
+  | "message"
+  | "onboarding";
 
 export interface NavItem {
   label: string;
@@ -29,7 +31,9 @@ export const SALES_REP_NAV: NavItem[] = [
   { label: "Dialer", href: "/dashboard/dialer", icon: "headphones", roles: SALES_ROLES },
   { label: "Leads", href: "/dashboard/leads", icon: "phone", roles: SALES_ROLES },
   { label: "Appointments", href: "/dashboard/appointments", icon: "calendar", roles: SALES_ROLES },
-  { label: "Sequences (planned)", href: "/dashboard/pipeline", icon: "filter", roles: SALES_ROLES },
+  { label: "Onboarding", href: "/dashboard/onboarding", icon: "onboarding", roles: SALES_ROLES },
+  { label: "Sequences", href: "/dashboard/sequences", icon: "filter", roles: SALES_ROLES },
+  { label: "Inbox", href: "/dashboard/inbox", icon: "message", roles: SALES_ROLES },
   { label: "Call log", href: "/dashboard/call-history", icon: "clock", roles: SALES_ROLES },
   { label: "Settings", href: "/dashboard/settings", icon: "settings" },
 ];

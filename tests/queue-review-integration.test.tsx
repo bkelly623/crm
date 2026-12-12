@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 const m = vi.hoisted(() => ({ profile: vi.fn(), find: vi.fn(), update: vi.fn(), list: vi.fn(), lists: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ getCurrentProfile: m.profile }));

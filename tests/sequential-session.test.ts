@@ -15,6 +15,7 @@ async function fixture() {
   const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     if (String(url).includes("token")) return Response.json({ token: "fixture" });
     if (String(url).endsWith("/reconcile")) return Response.json({ intent });
+    if (String(url).includes("/hangup") || String(url).includes("/diagnostics")) return Response.json({ requested: true });
     if (init?.method === "POST") {
       issuedId = `intent-${++issuanceCount}`; issuedLead = JSON.parse(String(init.body)).leadId;
       return Response.json({ intent: { id: issuedId }, callingAvailable: true, recording: "do-not-record" });
@@ -24,7 +25,7 @@ async function fixture() {
   const dialer = new BrowserDialer({ microphone, createDevice: vi.fn(async () => device), schedule: () => 1 as unknown as ReturnType<typeof setTimeout>, cancel: vi.fn(), fetch: fetcher });
   await dialer.recover();
   const next = vi.fn().mockResolvedValueOnce("lead-1").mockResolvedValue("lead-2");
-  const selection = { listId: "list", callerIdSid: "PN-fixture" };
+  const selection = { listId: "list", callerIdSid: "PN-fixture", passId: "11111111-1111-4111-8111-111111111111", passVersion: 1 };
   const session = new SequentialSession(dialer, { selection: () => selection, next });
   cleanups.push(() => { session.dispose(); dialer.dispose(); });
   return { session, dialer, device, call, events, deviceEvents, next, microphone, fetcher, selection,
@@ -75,6 +76,72 @@ it.each([
   expect(f.fetcher.mock.calls.filter(([url, init]) => url === "/api/dialer/intents" && init?.method === "POST")).toHaveLength(1);
   expect(f.dialer.snapshot.locked).toBe(true);
   f.dialer.wrapUp(); expect(f.dialer.snapshot.locked).toBe(false);
+});
+it("explicit Hang up then a canceled parent and settled child advances once with no delay", async () => {
+  const f = await fixture(); await f.session.start();
+  const now = Date.now();
+  f.dialer.hangUp();
+  await f.settle({ parentStatus: "canceled", childStatus: "completed" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Date.now()).toBe(now);
+  expect(f.dialer.snapshot.error).toBe("");
+  expect(f.dialer.snapshot.autoAdvanceSafe).toBe(true);
+  expect(f.device.connect).toHaveBeenCalledTimes(2);
+  expect(f.session.snapshot.active).toBe(true);
+});
+it("a canceled parent before release does not poison an explicit Hang up", async () => {
+  const f = await fixture(); await f.session.start();
+  f.dialer.hangUp();
+  await f.settle({ parentStatus: "canceled", childStatus: "in-progress", state: "ringing", locked: true, canStartNewIntent: false });
+  expect(f.dialer.snapshot.error).toBe("");
+  expect(f.dialer.snapshot.autoAdvanceSafe).toBe(true);
+  expect(f.dialer.snapshot.terminalProof).toBe(false);
+  expect(f.session.snapshot.active).toBe(true);
+  expect(f.device.connect).toHaveBeenCalledTimes(1);
+  await f.settle({ parentStatus: "canceled", childStatus: "completed" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.device.connect).toHaveBeenCalledTimes(2);
+});
+it("does not dial next when Hang up rejects after canceled-parent proof", async () => {
+  const f = await fixture(); await f.session.start();
+  let reject!: (reason?: unknown) => void;
+  f.call.disconnect.mockImplementationOnce(() => new Promise((_resolve, rejectHangup) => { reject = rejectHangup; }));
+  f.dialer.hangUp();
+  await f.settle({ parentStatus: "canceled", childStatus: "completed" });
+  expect(f.device.connect).toHaveBeenCalledTimes(1);
+  expect(f.session.snapshot.active).toBe(true);
+  reject(new Error("bye failed"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.device.connect).toHaveBeenCalledTimes(1);
+  expect(f.dialer.snapshot.autoAdvanceSafe).toBe(false);
+  expect(f.dialer.snapshot.error).toMatch(/Hang up did not finish/);
+  expect(f.session.snapshot.active).toBe(false);
+});
+it("a late Hang up rejection after a new call starts does not poison that call", async () => {
+  const f = await fixture(); await f.session.start();
+  let reject!: (reason?: unknown) => void;
+  f.call.disconnect.mockImplementationOnce(() => new Promise((_resolve, rejectHangup) => { reject = rejectHangup; }));
+  f.dialer.hangUp();
+  f.dialer.interrupt();
+  await f.settle({ parentStatus: "completed", childStatus: "completed" });
+  f.dialer.wrapUp();
+  await f.session.start();
+  expect(f.device.connect).toHaveBeenCalledTimes(2);
+  reject(new Error("late"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.dialer.snapshot.error).toBe("");
+  expect(f.dialer.snapshot.autoAdvanceSafe).toBe(true);
+  expect(f.session.snapshot.active).toBe(true);
+  expect(f.device.connect).toHaveBeenCalledTimes(2);
+});
+it("failed parent after Hang up still stops automation", async () => {
+  const f = await fixture(); await f.session.start();
+  f.dialer.hangUp();
+  await f.settle({ parentStatus: "failed", childStatus: "completed" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.device.connect).toHaveBeenCalledTimes(1);
+  expect(f.dialer.snapshot.autoAdvanceSafe).toBe(false);
+  expect(f.session.snapshot.active).toBe(false);
 });
 it.each(["completed", "failed", "busy", "no-answer"])("settled recipient outcome %s permits terminal continuation", async childStatus => {
   const f = await fixture(); await f.session.start(); await f.settle({ childStatus });
@@ -312,6 +379,34 @@ it("selection invalidation during queue failure stops rather than stranding an a
   await f.settle();
   await vi.advanceTimersByTimeAsync(5000);
   expect(f.session.snapshot.active).toBe(false); expect(f.device.connect).toHaveBeenCalledTimes(1);
+});
+it("refuses a named list without its current pass", async () => {
+  const f = await fixture();
+  f.selection.passId = "";
+  f.selection.passVersion = 0;
+  await f.session.start();
+  expect(f.device.connect).not.toHaveBeenCalled();
+  expect(f.session.snapshot.error).toContain("List progress is not loaded");
+});
+it("dials the first lead again only after explicit resetPass, not after pause", async () => {
+  const f = await fixture();
+  await f.session.start();
+  f.selection.callerIdSid = "changed";
+  await f.settle();
+  f.dialer.wrapUp();
+  f.selection.callerIdSid = "PN-fixture";
+  f.next.mockResolvedValue("lead-1");
+  await f.session.start();
+  expect(f.session.snapshot.error).toContain("already attempted");
+  expect(f.device.connect).toHaveBeenCalledTimes(1);
+  expect(f.session.resetPass("22222222-2222-4222-8222-222222222222", 2)).toBe(true);
+  f.selection.passId = "22222222-2222-4222-8222-222222222222";
+  f.selection.passVersion = 2;
+  await f.session.start();
+  expect(f.device.connect).toHaveBeenCalledTimes(2);
+  const body = JSON.parse(String(f.fetcher.mock.calls.filter(([, init]) => init?.method === "POST").at(-1)?.[1]?.body));
+  expect(body).toMatchObject({ leadId: "lead-1", listId: "list", passId: f.selection.passId, passVersion: 2 });
+  expect(f.session.resetPass(f.selection.passId, 3)).toBe(false);
 });
 it("does not automatically adopt a recovered terminal call", async () => {
   const f = await fixture(); await f.settle(); await f.session.start();

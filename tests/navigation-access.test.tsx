@@ -15,7 +15,7 @@ it.each([...Object.values(UserRole), "unknown"])("%s has unique role-appropriate
   expect(new Set(nav.map(item => item.href)).size).toBe(nav.length);
   expect(labels).toContain("Home"); expect(labels).toContain("Settings");
   if (!sales) expect(labels).toEqual(["Home", "Settings"]);
-  else { expect(labels).toContain("Dialer"); expect(labels).toContain("Appointments"); expect(labels).toContain("Leaderboard"); expect(labels).toContain("Sequences (planned)"); }
+  else { expect(labels).toContain("Dialer"); expect(labels).toContain("Appointments"); expect(labels).toContain("Leaderboard"); expect(labels).toContain("Sequences"); }
   expect(labels.includes("Reports")).toBe(manager); expect(labels.includes("Team")).toBe(manager);
   render(<Sidebar nav={nav} userRole={role} userName="Test" userEmail="test@example.test" />);
   fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));

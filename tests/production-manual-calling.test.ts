@@ -148,5 +148,5 @@ it.each([undefined, "", "+15005550008", "not-a-list"])("reserves an authorized a
   expect(await response.json()).toMatchObject({ callingAvailable: true, recording: "do-not-record" });
   expect(m.create).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({ userId: user, leadId, destination: phone, accountSid, callerIdSid, callerNumber, createdAt: now, expiresAt: new Date(now.getTime() + 60000), lease: { create: {} } }) });
   expect(m.lead).toHaveBeenCalledTimes(2);
-  for (const [arg] of m.lead.mock.calls) expect(arg.where).toEqual({ AND: [{ OR: [{ setterId: user }, { closerId: user }] }, { id: leadId, segment: "active", sdrStatus: { in: ["no_contact", "follow_up_needed", "callback_scheduled"] } }] });
+  for (const [arg] of m.lead.mock.calls) expect(arg.where).toEqual({ AND: [{ OR: [{ setterId: user }, { closerId: user }] }, { id: leadId, segment: "active", sdrStatus: { in: ["no_contact", "follow_up_needed", "callback_scheduled", "voicemail"] } }] });
 });

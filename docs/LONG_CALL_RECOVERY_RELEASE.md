@@ -1,0 +1,8 @@
+# Long-call recovery production release
+Verified READY dpl_4QBXgBqxyPcnkGQHnULKVgQK2NH9, immutable https://crm-51ef00emq-b-kellys-projects.vercel.app; canonical aliases independently inspected. Prior dpl_9rbgAtrceh5mJKJzDgZFHChRxPX3.
+
+Parent recovered timeout then failed continuation. Four UI failures were fixture inaccuracies with changed polling timing: fake POST did not create current running intent (returned previous intent for next call), and active-intent GET returned released terminal rather than null. Corrected these actual API boundary contracts without removing assertions. Removed temporary debug logs. Focused64 passed; subsequent full suite succeeded, lint succeeded, final typecheck/build succeeded after fixing getMockImplementation return annotation undefined rather than null. Full log dirtyharry/cache/scratch/long-call-parent-tests.log. Deploy log long-call-deploy.log.
+
+Healthy live phases no longer exhaust eight-check polling budget. Explicit Hangup/Skip restarts settlement checks. Owner-authenticated server hangup command uses stored leg IDs, refuses other actor, does not manufacture terminal proof or release lease. Browser requests it alongside SDK hangup to end stuck calls without dependence solely on SDK. Hung/rejected local teardown still pauses automatic continuation for safety even if server end was requested; do not claim universal automatic recovery.
+
+Ringer cadence scheduled on audio clock, minimal authenticated diagnostics added to capture tone stop/audio/SDK/poll states. Android silence root remains unverified. No real calls placed. No daily caps; existing30sec provider dial timeout unchanged. Email/clean notes task not yet implemented, separate next writer.

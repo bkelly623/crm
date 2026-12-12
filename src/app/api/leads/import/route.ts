@@ -2,6 +2,7 @@ import { salesLeadScope } from "@/lib/leads/access";
 import { NextResponse } from "next/server";
 import { getCurrentProfile } from "@/lib/auth";
 import { CSV_COLUMNS } from "@/lib/leads/constants";
+import { mapRow } from "@/lib/leads/import-row";
 import { prisma } from "@/lib/prisma";
 
 function parseCsv(text: string): Record<string, string>[] {
@@ -21,30 +22,6 @@ function parseCsv(text: string): Record<string, string>[] {
     rows.push(row);
   }
   return rows;
-}
-
-function mapRow(row: Record<string, string>) {
-  const get = (...keys: string[]) => {
-    for (const k of keys) {
-      if (row[k]) return row[k];
-    }
-    return undefined;
-  };
-
-  return {
-    businessName:
-      get("business_name", "company", "business", "name") ?? "Unknown",
-    contactName: get("contact_name", "contact", "first_name"),
-    phone: get("phone", "phone_number", "mobile"),
-    email: get("email", "contact_email"),
-    website: get("website", "url"),
-    revenue: get("revenue", "annual_revenue"),
-    location: get("location", "state", "city"),
-    industry: get("industry", "sic"),
-    market: get("market"),
-    type: get("type"),
-    source: "csv" as const,
-  };
 }
 
 export async function POST(request: Request) {

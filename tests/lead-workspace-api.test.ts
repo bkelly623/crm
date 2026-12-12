@@ -8,7 +8,7 @@ it.each(["setterId", "closerId"])("blocks rep reassignment through %s", async fi
   expect((await PATCH(req({ [field]: null }), params)).status).toBe(403);
   expect(m.update).not.toHaveBeenCalled();
 });
-it.each([{ businessName: " " }, { email: "invalid" }, { website: "javascript:alert(1)" }, { phone: "abc" }, { sdrStatus: "invented" }, { notes: "x".repeat(20001) }, {}, { dialedCount: 99 }])("validates edits %j", async body => {
+it.each([{ businessName: " " }, { email: "invalid" }, { website: "javascript:alert(1)" }, { phone: "abc" }, { sdrStatus: "invented" }, { notes: "x".repeat(20001) }, { callNotes: "x".repeat(20001) }, {}, { dialedCount: 99 }])("validates edits %j", async body => {
   m.find.mockResolvedValue({ id: "lead-1" });
   expect((await PATCH(req(body), params)).status).toBe(400);
   expect(m.update).not.toHaveBeenCalled();
@@ -17,6 +17,11 @@ it("saves normalized editable fields and Notes under the write scope", async () 
   m.find.mockResolvedValue({ id: "lead-1" }); m.update.mockResolvedValue({ id: "lead-1" });
   expect((await PATCH(req({ businessName: " New name ", notes: "My notes", website: "https://example.com", email: "", market: "PA" }), params)).status).toBe(200);
   expect(m.update).toHaveBeenCalledWith({ where: { id: "lead-1", OR: [{ setterId: "rep" }, { closerId: "rep" }] }, data: { businessName: "New name", notes: "My notes", website: "https://example.com", email: null, market: "PA" } });
+});
+it("saves call notes without writing import notes", async () => {
+  m.find.mockResolvedValue({ id: "lead-1", notes: "Outscraper provenance" }); m.update.mockResolvedValue({ id: "lead-1" });
+  expect((await PATCH(req({ callNotes: "Spoke today" }), params)).status).toBe(200);
+  expect(m.update).toHaveBeenCalledWith({ where: { id: "lead-1", OR: [{ setterId: "rep" }, { closerId: "rep" }] }, data: { callNotes: "Spoke today" } });
 });
 it("returns a safe retryable error without exposing DB details", async () => {
   m.find.mockResolvedValue({ id: "lead-1" }); m.update.mockRejectedValue(new Error("private database details"));
@@ -48,6 +53,7 @@ const req = (body: unknown) => new Request("http://localhost/api/leads/lead-1", 
 beforeEach(() => { vi.resetAllMocks(); m.profile.mockResolvedValue({ id: "rep", role: "sales_rep" }); m.find.mockResolvedValue(null); });
 it("does not mutate a lead outside the caller's assignment", async () => {
   expect((await PATCH(req({ notes: "Private draft" }), params)).status).toBe(404);
+  expect((await PATCH(req({ callNotes: "Private draft" }), params)).status).toBe(404);
   expect(m.update).not.toHaveBeenCalled();
 });
 it.each(["client", "hiring_manager", "project_manager"])("denies %s even when assigned", async role => {

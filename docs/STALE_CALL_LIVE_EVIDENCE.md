@@ -1,0 +1,8 @@
+# Parent live evidence and release acceptance
+
+Read-only canonical production Supabase project fzjsgerhohsfxwsqkjdu verified ACTIVE_HEALTHY. At this investigation, call_intent_leases joined to call_intents returns zero rows (no manual deletion performed).
+Most recent intent cbb84d07-b913-439f-b0dd-6532077a4a92: Ebling, created 2026-11-13 15:52:51 UTC, expires one minute later, now state expired, no parent/child status or dispatch. Last JB Towing intent f2765963-f515-49b2-ad3c-83532eea4ba5 created Nov 7, state bound, finished_at populated, parent and child completed, dispatch accepted. Provider exact-leg historical reads unavailable, so DB terminal evidence is not a fresh active-call provider inventory.
+
+Exact screenshot has BOTH eligibility 'reserved' message and reconciling/no-local-call message. Parent code inspection confirms single-lead-call.tsx stores initial lead eligibility `blocked` once in a leadId-only effect and never refreshes on controller reconciliation/lease release; reserved API response has no numbers/caller, so clearing text alone would leave no caller selection. Regression must re-fetch lead eligibility AND inventory after recovery while preserving a chosen caller when still valid, DNC/ownership updates, drafts, no auto-dial. Ensure it cannot create endless retry requests or reset ready microphone on every status change.
+
+Actual failure attribution: old Ebling unbound expired reservation can block JB despite no JB call. Need issued->expired/no lease then UI becomes callable without page reload or manual status check. No live calls placed or provider resources modified. Parent owns final review/deploy and evidence distinction.

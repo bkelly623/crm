@@ -20,7 +20,7 @@ async function writeDraft(url: string, method: "PATCH" | "POST", body: unknown) 
 }
 
 // Mounted only while the panel holds this exact lead. Closing never resumes calls.
-export function InlineLeadWork({ leadId, onClose }: { leadId: string; onClose: () => void }) {
+export function InlineLeadWork({ leadId, onClose, onLeave, onSettled, disarmRef }: { leadId: string; onClose: () => void; onLeave?: (href: string) => void; onSettled?: (settled: boolean) => void; disarmRef?: { current: (() => void) | null } }) {
   const [notes, setNotes] = useState("");
   const [note, setNote] = useState("");
   const [due, setDue] = useState("");
@@ -36,19 +36,33 @@ export function InlineLeadWork({ leadId, onClose }: { leadId: string; onClose: (
     const abort = new AbortController();
     void fetch(`/api/leads/${encodeURIComponent(leadId)}`, { cache: "no-store", signal: abort.signal }).then(async response => {
       const data = await response.json();
-      if (!response.ok || data.lead?.id !== leadId || !(data.lead.notes === null || typeof data.lead.notes === "string")) throw new Error();
-      if (!abort.signal.aborted && alive.current) { setNotes(data.lead.notes ?? ""); setSaved(data.lead.notes ?? ""); setLoaded(true); }
+      const userNotes = data.lead?.callNotes;
+      if (!response.ok || data.lead?.id !== leadId || !(userNotes === null || userNotes === undefined || typeof userNotes === "string")) throw new Error();
+      if (!abort.signal.aborted && alive.current) { setNotes(userNotes ?? ""); setSaved(userNotes ?? ""); setLoaded(true); }
     }).catch(() => { if (!abort.signal.aborted && alive.current) setError("Could not load shared notes. Close and reopen to retry; editing is disabled to protect existing notes."); });
     return () => { alive.current = false; abort.abort(); };
   }, [leadId]);
   async function save() {
     if (!loaded || pending.current) return;
-    const parsed = leadEditSchema.safeParse({ notes });
+    const parsed = leadEditSchema.safeParse({ callNotes: notes });
     if (!parsed.success) { setError("Notes must be at most 20000 characters."); return; }
     pending.current = true; setSaving(true); setError("");
     try {
-      await writeDraft(`/api/leads/${encodeURIComponent(leadId)}`, "PATCH", parsed.data);
-      if (alive.current) { setSaved(notes); setMessage("Notes saved. Calling remains paused."); }
+      await writeDraft(`/api/leads/${encodeURIComponent(leadId)}`, "PATCH", { callNotes: parsed.data.callNotes });
+      const abort = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          (async () => {
+            const read = await fetch(`/api/leads/${encodeURIComponent(leadId)}`, { cache: "no-store", signal: abort.signal });
+            const body = await read.json().catch(() => null);
+            const stored = body?.lead?.callNotes ?? "";
+            if (!read.ok || body?.lead?.id !== leadId || stored !== notes) throw new Error("Save not confirmed");
+          })(),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => { abort.abort(); reject(new Error("Readback timed out")); }, 12000); }),
+        ]);
+      } finally { clearTimeout(timer); }
+      if (alive.current) { setSaved(notes); setMessage("Notes saved. Close notes to continue the list. After Pause or End session, Start session continues it."); }
     } catch { if (alive.current) setError("Could not confirm notes saved. Your draft is kept; check before retrying."); }
     finally { pending.current = false; if (alive.current) setSaving(false); }
   }
@@ -61,29 +75,35 @@ export function InlineLeadWork({ leadId, onClose }: { leadId: string; onClose: (
     pending.current = true; setSaving(true); setError(""); setMessage("");
     try {
       await writeDraft("/api/tasks", "POST", parsed.data);
-      if (alive.current) { setNote(""); setDue(""); setMessage("Follow-up created. Calling remains paused."); }
+      if (alive.current) { setNote(""); setDue(""); setMessage("Follow-up created. Automatic next lead stays paused until you close notes."); }
     } catch { if (alive.current) setError("Could not confirm follow-up creation. Your draft is kept. Check Follow-ups before retrying to avoid a duplicate."); }
     finally { pending.current = false; if (alive.current) setSaving(false); }
   }
   const dirty = notes !== saved;
   const taskDirty = Boolean(note || due);
+  const settled = !saving && !dirty && !taskDirty;
+  useEffect(() => { onSettled?.(settled); }, [settled, onSettled]);
   useEffect(() => {
     if (!dirty && !taskDirty && !saving) return;
     const exit = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     const navigation = (event: MouseEvent) => {
       if (event.target instanceof Element && event.target.closest("a[href]")) {
         event.preventDefault(); event.stopPropagation();
-        setError("Save or explicitly discard your drafts and wait for pending saves before leaving.");
+        const href = event.target.closest("a[href]")?.getAttribute("href");
+        if (href) onLeave?.(href);
+        setError("Choose Stay, or discard drafts, before leaving. The choice is at the top of the dialer.");
       }
     };
+    const disarm = () => { window.removeEventListener("beforeunload", exit); document.removeEventListener("click", navigation, true); };
+    if (disarmRef) disarmRef.current = disarm;
     window.addEventListener("beforeunload", exit);
     document.addEventListener("click", navigation, true);
-    return () => { window.removeEventListener("beforeunload", exit); document.removeEventListener("click", navigation, true); };
-  }, [dirty, taskDirty, saving]);
+    return () => { disarm(); if (disarmRef) disarmRef.current = null; };
+  }, [dirty, taskDirty, saving, onLeave, disarmRef]);
   return <section className="mt-4 space-y-3" aria-label="Inline lead work">
-    <p>Calling is paused, not hung up. Save or explicitly discard drafts, then close. After server-confirmed completion, Complete wrap-up, choose Next Lead, then Start session. Closing or saving never resumes automatically.</p>
-    <label className="block">Shared lead notes<textarea className={filterControl + " min-h-32"} value={notes} maxLength={20000} disabled={!loaded || saving} onChange={e => { setNotes(e.target.value); setMessage(""); }} /></label>
-    <p className="text-sm">One shared notes field, not a timestamped note history. Saving replaces this field for everyone. Save before leaving this page.</p>
+    <p>Automatic next lead is paused while notes are open. This call stays connected. Save or close notes to continue the list after the call has settled. Pause or End session stops the list instead.</p>
+    <label className="block">Call notes<textarea aria-label="Call notes" className={filterControl + " min-h-32"} value={notes} maxLength={20000} disabled={!loaded || saving} onChange={e => { setNotes(e.target.value); setMessage(""); }} /></label>
+
     <button className={filterControl} disabled={!loaded || saving || !dirty} onClick={() => void save()}>{saving ? "Saving notes…" : "Save notes"}</button>
     <label className="block">Follow-up note<textarea className={filterControl + " min-h-24"} value={note} maxLength={2000} disabled={saving} onChange={e => { setNote(e.target.value); setMessage(""); }} /></label>
     <label className="block">Due date and time<input className={filterControl} type="datetime-local" value={due} disabled={saving} onChange={e => setDue(e.target.value)} /></label>

@@ -5,12 +5,14 @@ import { useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Calendar,
+  ClipboardCheck,
   ClipboardList,
   Clock,
   Filter,
   GraduationCap,
   Headphones,
   LayoutDashboard,
+  MessageSquare,
   Phone,
   Settings,
   Trophy,
@@ -34,6 +36,8 @@ const ICONS: Record<NavIconName, LucideIcon> = {
   clock: Clock,
   settings: Settings,
   users: Users,
+  message: MessageSquare,
+  onboarding: ClipboardCheck,
 };
 
 interface SidebarProps {

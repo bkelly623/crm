@@ -94,6 +94,7 @@ model Lead {
   externalId      String?     @map("external_id")
   externalSource  String?     @map("external_source")
   notes           String?
+  callNotes       String?     @map("call_notes")
   dialedCount     Int         @default(0) @map("dialed_count")
   setterId        String?     @map("setter_id") @db.Uuid
   closerId        String?     @map("closer_id") @db.Uuid

@@ -3,6 +3,10 @@ import { salesLeadScope } from "@/lib/leads/access";
 import { prisma } from "@/lib/prisma";
 import { getCurrentProfile } from "@/lib/auth";
 import Link from "next/link";
+import { Prisma } from "@prisma/client";
+import { leadAttempts } from "@/lib/leads/attempt-history";
+import { describeConnection } from "@/lib/leads/attempt-display";
+import { answerColumnsPresent, callEvidence } from "@/lib/leads/answer-evidence";
 
 export default async function CallHistoryPage() {
   const profile = await getCurrentProfile();
@@ -19,6 +23,22 @@ export default async function CallHistoryPage() {
     orderBy: { startedAt: "desc" },
     take: 200,
   });
+
+  // Same trusted evidence as lead history; the lookup is read-only and degrades to "unknown".
+  const evidence = new Map<string, { providerCallId: string | null; answeredAt: Date | null; endedAt: Date | null }>();
+  if (calls.length) {
+    try {
+      const sql = callEvidence(await answerColumnsPresent());
+      const rows = await prisma.$queryRaw<{ id: string; provider_call_id: string | null; answered_at: Date | null; ended_at: Date | null }[]>`
+        SELECT id, provider_call_id, ${sql.answeredAt} AS answered_at, ${sql.endedAt} AS ended_at FROM calls WHERE id IN (${Prisma.join(calls.map(call => call.id))})`;
+      for (const row of rows) evidence.set(row.id, { providerCallId: row.provider_call_id, answeredAt: row.answered_at, endedAt: row.ended_at });
+    } catch { /* connection details stay unknown */ }
+  }
+  const connection = new Map(calls.map(call => {
+    const ev = evidence.get(call.id);
+    const [attempt] = leadAttempts({ calls: [{ id: call.id, status: call.status, startedAt: call.startedAt, twilioCallSid: call.twilioCallSid, providerCallId: ev?.providerCallId ?? null, durationSeconds: call.durationSeconds, providerAnsweredAt: ev?.answeredAt ?? null, providerEndedAt: ev?.endedAt ?? null }] });
+    return [call.id, describeConnection(attempt)] as const;
+  }));
 
   return (
     <div className="p-8">
@@ -46,6 +66,7 @@ export default async function CallHistoryPage() {
               <div className="text-right text-sm">
                 <p className="capitalize">{call.status.replace(/_/g, " ")}</p>
                 <p className="text-muted">{call.startedAt.toLocaleTimeString()}</p>
+                <p className="text-muted">{connection.get(call.id)}</p>
               </div>
             </Link>
           ))

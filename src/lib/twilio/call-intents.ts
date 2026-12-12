@@ -2,11 +2,12 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { salesLeadScope } from "@/lib/leads/access";
+import { DIALABLE_SDR_STATUSES } from "@/lib/leads/constants";
 import { ownedVoiceNumber } from "./number-inventory";
 
 // Match the review queue eligibility at issuance AND consumption; an active
 // segment alone must not authorize DNC, wrong-number or other excluded statuses.
-const eligibleLead = { segment: "active" as const, sdrStatus: { in: ["no_contact", "follow_up_needed", "callback_scheduled"] } };
+const eligibleLead = { segment: "active" as const, sdrStatus: { in: [...DIALABLE_SDR_STATUSES] } };
 
 // Conservative formatting normalization, not a claim of routability/consent.
 // Explicit country code required; no inferred country, extensions or vanity IDs.

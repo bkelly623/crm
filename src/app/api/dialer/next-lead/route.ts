@@ -5,10 +5,12 @@ import { prisma } from "@/lib/prisma";
 import { salesLeadScope } from "@/lib/leads/access";
 import { organizerConstraints } from "@/lib/leads/selection";
 import { buildLeadWhere } from "@/lib/leads/filters";
+import { DIALABLE_SDR_STATUSES } from "@/lib/leads/constants";
 import { scalarQuery } from "@/lib/leads/query";
 import { leadIdentifier, organizerIdentifier } from "@/lib/leads/organizer-validation";
 import { REVIEW_SESSION_LIMIT } from "@/lib/leads/review";
-const query = z.object({ listId: organizerIdentifier.optional(), tagId: organizerIdentifier.optional(), smartViewId: organizerIdentifier.optional(), exclude: z.array(leadIdentifier).max(REVIEW_SESSION_LIMIT) }).strict();
+import { ListPassUnavailable, nextNamedLead, resumeNamedList } from "@/lib/dialer/list-pass";
+const query = z.object({ listId: organizerIdentifier.optional(), tagId: organizerIdentifier.optional(), smartViewId: organizerIdentifier.optional(), exclude: z.array(leadIdentifier).max(REVIEW_SESSION_LIMIT), pass: z.literal("server").optional() }).strict();
 const savedFilters = z.object({ segment: z.enum(["active", "won", "trashed", "all"]).optional(), sdrStatus: z.string().max(100).optional(), myLeadsOnly: z.boolean().optional(), setterId: leadIdentifier.optional(), search: z.string().max(300).optional() }).strict();
 const error = (message: string, status: number) => NextResponse.json({ error: message }, { status });
 export async function GET(request: Request) {
@@ -24,6 +26,17 @@ export async function GET(request: Request) {
   try {
     const organizers = await organizerConstraints(profile, parsed.data);
     if (!organizers) return error("Selection not found", 404);
+    if (parsed.data.pass === "server") {
+      if (!parsed.data.listId) return error("Invalid queue filters", 400);
+      try {
+        const pass = await resumeNamedList(profile, parsed.data.listId);
+        const queue = await nextNamedLead(profile, parsed.data.listId, pass.id);
+        return NextResponse.json({ ...queue, pass: { id: pass.id, version: Number(pass.version) } });
+      } catch (cause) {
+        if (cause instanceof ListPassUnavailable) return error("List progress is not available until the list-pass schema is installed.", 503);
+        return error("Could not load queue. Please retry.", 500);
+      }
+    }
     let filters: z.infer<typeof savedFilters> = {};
     if (parsed.data.smartViewId) {
       const view = await prisma.smartView.findFirst({ where: { id: parsed.data.smartViewId, userId: profile.id } });
@@ -37,7 +50,7 @@ export async function GET(request: Request) {
     const lead = await prisma.lead.findFirst({
       where: { AND: [scope, ...organizers, buildLeadWhere(rest, profile.id),
         ...(setterId ? [{ setterId }] : []), ...(myLeadsOnly ? [{ setterId: profile.id }] : []), ...(sdrStatus ? [{ sdrStatus }] : []),
-        { segment: "active", sdrStatus: { in: ["no_contact", "follow_up_needed", "callback_scheduled"] }, phone: { not: null } },
+        { segment: "active", sdrStatus: { in: [...DIALABLE_SDR_STATUSES] }, phone: { not: null } },
         { phone: { not: "" } }, { id: { notIn: [...new Set(exclude)] } },
         // Persisted recipient outcomes survive refresh/new sessions and span
         // lists/reps. Review/detail and callback tasks remain untouched.

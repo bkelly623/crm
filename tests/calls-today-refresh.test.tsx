@@ -18,7 +18,8 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 it.each([["Home", Home], ["Dialer", Dialer]] as const)("%s refreshes an open yesterday counter at actor midnight and after persisted calls, never increments locally", async (_name, Page) => {
   const fetcher = vi.fn().mockResolvedValue(response(3)); vi.stubGlobal("fetch", fetcher);
-  await act(async () => { render(await Page()); });
+  const view = _name === "Dialer" ? await Dialer({ searchParams: Promise.resolve({}) }) : await Home();
+  await act(async () => { render(view); });
   expect(screen.getByText("3")).toBeTruthy();
   fetcher.mockResolvedValue(response(0, "2026-10-05"));
   await act(async () => { await vi.advanceTimersByTimeAsync(1100); });

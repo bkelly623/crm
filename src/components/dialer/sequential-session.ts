@@ -1,7 +1,7 @@
 import type { BrowserDialer } from "./browser-dialer";
 import { REVIEW_SESSION_LIMIT } from "@/lib/leads/review";
 interface Dependencies {
-  selection: () => { listId: string; callerIdSid: string };
+  selection: () => { listId: string; callerIdSid: string; passId?: string; passVersion?: number };
   available?: () => boolean;
   // Save edited disposition before returning the next lead. Null means exhausted.
   next: (advance: boolean) => Promise<string | null>;
@@ -40,7 +40,7 @@ export class SequentialSession {
     if (this.dead || !this.snapshot.active || epoch !== this.epoch) return false;
     if (this.deps.available?.() === false) { this.stop("Keep this page visible and online; start again explicitly."); return false; }
     const current = this.deps.selection();
-    if (current.listId !== this.selected?.listId || current.callerIdSid !== this.selected?.callerIdSid) {
+    if (current.listId !== this.selected?.listId || current.callerIdSid !== this.selected?.callerIdSid || current.passId !== this.selected?.passId || current.passVersion !== this.selected?.passVersion) {
       this.stop("Selection changed. Start again explicitly."); return false;
     }
     return true;
@@ -50,6 +50,10 @@ export class SequentialSession {
     if (this.deps.available?.() === false) { this.stop("Keep this page visible and online; start again explicitly."); return; }
     const selected = this.deps.selection();
     if (!selected.listId || !selected.callerIdSid) return;
+    if (!selected.passId || !Number.isInteger(selected.passVersion)) {
+      this.set({ active: false, error: "List progress is not loaded for this list. Start again explicitly." });
+      return;
+    }
     this.selected = { ...selected };
     const epoch = ++this.epoch;
     this.set({ active: true, error: "" });
@@ -62,7 +66,7 @@ export class SequentialSession {
       if (this.attempted.size >= REVIEW_SESSION_LIMIT) throw new Error("Session limit reached. Reload to explicitly start a new session.");
       if (advance) {
         const voice = this.dialer.snapshot;
-        if (!voice.terminalProof || !voice.autoAdvanceSafe || voice.phase !== "wrapup") throw new Error("Call needs manual review before another call.");
+        if (!voice.terminalProof || !voice.autoAdvanceSafe || voice.readUncertain || voice.phase !== "wrapup") throw new Error("Call needs manual review before another call.");
       } else if (!this.dialer.snapshot.ready) {
         work.preparing = true;
         await this.dialer.prepare();
@@ -83,7 +87,11 @@ export class SequentialSession {
       if (advance) this.dialer.wrapUp();
       if (!this.valid(epoch) || this.dialer.snapshot.locked) return;
       this.attempted.add(leadId); this.armed = true;
-      await this.dialer.start(leadId, this.selected!.callerIdSid);
+      const live = this.deps.selection();
+      const passId = live.passId;
+      const version = live.passVersion;
+      if (!passId || typeof version !== "number" || !Number.isInteger(version) || live.listId !== this.selected!.listId) throw new Error("List progress is not loaded for this list. Start again explicitly.");
+      await this.dialer.start(leadId, this.selected!.callerIdSid, { listId: this.selected!.listId, passId, version });
     } catch (error) { if (!this.dead && epoch === this.epoch) this.stop(error instanceof Error ? error.message : "Session stopped. Resolve the error and start explicitly."); }
     finally {
       // A detached preparation may settle after a fresh run has taken over.
@@ -94,10 +102,11 @@ export class SequentialSession {
     if (!this.snapshot.active || this.dead) return;
     const voice = this.dialer.snapshot;
     if (voice.error || (this.armed && (!voice.autoAdvanceSafe || !voice.ready || voice.pollingPaused))) {
-      this.stop("Session paused. Resolve the call/audio error; restarting requires your action."); return;
+      this.stop(voice.error.startsWith("The call did not start") ? voice.error : "Session paused. Resolve the call/audio error; restarting requires your action."); return;
     }
     if (voice.phase === "wrapup" && !voice.terminalProof) { this.stop("Automatic next call needs both terminal legs. Review this call manually."); return; }
-    if (this.working || !this.armed || voice.phase !== "wrapup" || !voice.terminalProof) return;
+    // A recoverable status-read failure holds the continuation without revoking opt-in.
+    if (this.working || !this.armed || voice.phase !== "wrapup" || !voice.terminalProof || voice.readUncertain) return;
     const intentId = this.dialer.terminalIntentId;
     if (!intentId || this.advancedIntents.has(intentId)) return;
     const epoch = this.epoch;
@@ -109,6 +118,17 @@ export class SequentialSession {
     // work. Duplicate notifications cannot advance twice; no pacing timer or retry.
     this.armed = false;
     void this.run(true, epoch);
+  }
+  resetPass(passId: string, version: number) {
+    if (this.dead || this.snapshot.active || this.working || this.dialer.snapshot.locked) return false;
+    if (!passId || !Number.isInteger(version) || version < 1) return false;
+    if (this.dialer.snapshot.phase === "wrapup") this.dialer.wrapUp();
+    if (this.dialer.snapshot.locked || this.dialer.snapshot.phase === "wrapup") return false;
+    this.attempted.clear();
+    this.advancedIntents.clear();
+    this.armed = false;
+    if (this.selected) this.selected = { ...this.selected, passId, passVersion: version };
+    return true;
   }
   dispose() { this.stop(); this.dead = true; this.unsubscribe(); this.listeners.clear(); }
 }

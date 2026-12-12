@@ -9,13 +9,13 @@ beforeEach(() => { vi.resetAllMocks(); m.leads.mockResolvedValue([]); m.views.mo
 it.each([null, "client", "hiring_manager", "project_manager", "unknown"])("both server pages deny %s before querying", async role => {
   m.profile.mockResolvedValue(role ? { id: "rep", role } : null);
   await expect(LeadsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow();
-  await expect(DialerPage()).rejects.toThrow();
+  await expect(DialerPage({ searchParams: Promise.resolve({}) })).rejects.toThrow();
   expect(m.leads).not.toHaveBeenCalled(); expect(m.views).not.toHaveBeenCalled();
   expect(m.calls).not.toHaveBeenCalled();
 });
 it("dialer describes review, not credential-enabled live calling", async () => {
   m.profile.mockResolvedValue({ id: "rep", role: "sales_rep" });
-  const html = renderToStaticMarkup(await DialerPage());
+  const html = renderToStaticMarkup(await DialerPage({ searchParams: Promise.resolve({}) }));
   expect(html).toContain("Lead review queue"); expect(html).not.toContain("when credentials are set");
   expect(html).toContain("Select a list and caller ID, then Start session.");
   expect(html).not.toContain("prepare mic → Call");
@@ -23,4 +23,12 @@ it("dialer describes review, not credential-enabled live calling", async () => {
   expect(html).not.toContain("Approved pilot recipients only");
   expect(html).toContain("Eligible authorized leads only");
   expect(html).toContain("one-hour call limit");
+});
+it("redirects one lead to the dedicated call page and keeps an invalid link on the list dialer", async () => {
+  m.profile.mockResolvedValue({ id: "rep", role: "sales_rep" });
+  await expect(DialerPage({ searchParams: Promise.resolve({ leadId: "lead-owned" }) })).rejects.toMatchObject({ digest: expect.stringContaining("/dashboard/call/lead-owned") });
+  const bad = renderToStaticMarkup(await DialerPage({ searchParams: Promise.resolve({ leadId: ["lead-owned", "lead-other"] }) }));
+  expect(bad).toContain("Invalid lead link");
+  expect(bad).toContain("Start session");
+  expect(bad).not.toContain("lead-other");
 });

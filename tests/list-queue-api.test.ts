@@ -1,7 +1,15 @@
 import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({ profile: vi.fn(), many: vi.fn(), first: vi.fn(), list: vi.fn(), tag: vi.fn(), view: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ getCurrentProfile: m.profile }));
-vi.mock("@/lib/prisma", () => ({ prisma: { lead: { findMany: m.many, findFirst: m.first }, leadList: { findFirst: m.list }, tag: { findFirst: m.tag }, smartView: { findFirst: m.view } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: {
+  lead: { findMany: m.many, findFirst: m.first },
+  leadList: { findFirst: m.list },
+  tag: { findFirst: m.tag },
+  smartView: { findFirst: m.view },
+  call: { findMany: vi.fn(async () => []) },
+  $queryRaw: vi.fn(async () => []),
+} }));
 import { GET as leads } from "@/app/api/leads/route";
 import { GET as queue } from "@/app/api/dialer/next-lead/route";
 import { fixtureLead, matches } from "./support/lead-query-fixture";
@@ -26,15 +34,17 @@ it.each(["admin", "sales_manager"])("%s may select another owner's list", async 
 it.each(["segment=bogus", "listId=bad", "tagId=bad", "q=" + "x".repeat(301), "myLeads=yes", "after=%20lead", "ownerId=other", "q=a&q=b"])("list rejects invalid query %s before DB", async q => {
   expect((await leads(request(q))).status).toBe(400); expect(m.many).not.toHaveBeenCalled();
 });
-it("paginates by immutable unique ID with lookahead and preserves empty lists", async () => {
+it("paginates by business name with lookahead and preserves empty lists", async () => {
+  const { encodeLeadCursor } = await import("@/lib/leads/list-cursor");
   m.list.mockResolvedValue({ id: listId });
-  m.many.mockResolvedValueOnce(Array.from({ length: 51 }, (_, i) => ({ id: `lead-${i}` })));
+  m.many.mockResolvedValueOnce(Array.from({ length: 51 }, (_, i) => ({ id: `lead-${i}`, businessName: `Business ${String(i).padStart(2, "0")}`, contactName: null, phone: null, sdrStatus: "no_contact", source: "manual", industry: null, tags: [] })));
   const first = await (await leads(request(`listId=${listId}`))).json();
-  expect(first.leads).toHaveLength(50); expect(first.nextCursor).toBe("lead-49");
-  expect(m.many.mock.calls[0][0]).toMatchObject({ take: 51, orderBy: { id: "asc" } });
-  const next = await (await leads(request(`listId=${listId}&after=lead-49`))).json();
+  expect(first.leads).toHaveLength(50);
+  expect(first.nextCursor).toBe(encodeLeadCursor("Business 49", "lead-49"));
+  expect(m.many.mock.calls[0][0]).toMatchObject({ take: 51, orderBy: [{ businessName: "asc" }, { id: "asc" }] });
+  m.many.mockResolvedValueOnce([]);
+  const next = await (await leads(request(`listId=${listId}&after=${encodeURIComponent(first.nextCursor)}`))).json();
   expect(next).toEqual({ leads: [], nextCursor: null });
-  expect(m.many.mock.calls[1][0].where.AND).toContainEqual({ id: { gt: "lead-49" } });
 });
 it.each([leads, queue])("returns anonymous denial and generic storage failure", async handler => {
   m.profile.mockResolvedValue(null); expect((await handler(request())).status).toBe(401);
@@ -51,7 +61,7 @@ it("queue excludes reviewed IDs and keeps eligibility separate from explicit fil
   expect(m.first.mock.calls[0][0]).toMatchObject({ orderBy: { id: "asc" } });
   const and = m.first.mock.calls[0][0].where.AND;
   expect(and).toContainEqual({ id: { notIn: ["one", "two"] } });
-  expect(and).toContainEqual({ segment: "active", sdrStatus: { in: ["no_contact", "follow_up_needed", "callback_scheduled"] }, phone: { not: null } });
+  expect(and).toContainEqual({ segment: "active", sdrStatus: { in: ["no_contact", "follow_up_needed", "callback_scheduled", "voicemail"] }, phone: { not: null } });
   expect(and).toContainEqual({ setterId: "rep" });
   expect(and).toContainEqual({ setterId: "other" });
   expect(and).toContainEqual({ sdrStatus: "dnc" });

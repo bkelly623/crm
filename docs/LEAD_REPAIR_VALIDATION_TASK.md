@@ -1,0 +1,10 @@
+Resume existing work. Parent independently ran full npm test: 883 total, 877 pass, 6 fail (5 files). No deployment allowed. Fix targeted local source/tests only under original scope. Failure details:
+1 individual-call-start microphone rejection duplicate role alert (same error in controller and panel).
+2 individual-call-start recovery previous lease duplicate role alert (slightly different messages).
+3 individual-call-telnyx-hang controller prepare timeout expected snapshot.error registration timeout but empty; investigate actual initialization/recovery race in test and source without weakening safeguards.
+4 leads-list-api compound cursor test forbids nested id.gt even though tie-break needs it; test actual correct predicate shape and preferably predicate-evaluated data with duplicate names.
+5 list-queue-api invalid after=%20lead now returns 200 instead of 400; preserve literal validation no trim repair.
+6 telnyx-ready-wait timeout test exceeds 5s real time; correct async import/fake timer setup and prove readiness timeout deterministically; don't simply loosen timeout.
+Full output private local path /home/precision_focused_solutions/.hermes/profiles/dirtyharry/cache/terminal-output/out-1791853655-1990586-6650.log if needed. Do not dump it.
+Critically report currently claims root cause after token as definite, but logs only localize before issuance; ready timeout is plausible not proven physical-device root cause. Correct report wording. A timeout message is not proof actual registration succeeds. Inspect SDK adapter connection/options vs installed official SDK to diagnose actual readiness cause, but don't guess or modify provider configuration.
+Run tight tests then npm test/lint/typecheck/build if permitted, summarize precise results. Existing prior call and recovery tests must remain intact. Do not bypass approval denial, disable safety, do production writes, deploy, call anyone, read credentials or reset dirty work. Stop on permission or quota blocker and document. Complete and report before 600s budget.

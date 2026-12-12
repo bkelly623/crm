@@ -7,8 +7,15 @@ import { getCurrentProfile } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getCallsToday } from "@/lib/calls/today";
 import { CallsTodayCard } from "@/components/dashboard/calls-today-card";
+import { voiceProvider } from "@/lib/voice/provider";
+import { recordingMode } from "@/lib/voice/recording-policy";
+import { leadIdentifier } from "@/lib/leads/organizer-validation";
+import { scalarQuery } from "@/lib/leads/query";
+import { z } from "zod";
 
-export default async function DialerPage() {
+const dialerQuery = z.object({ leadId: leadIdentifier.optional() }).strict();
+
+export default async function DialerPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
   if (!salesLeadScope(profile)) notFound();
@@ -18,6 +25,14 @@ export default async function DialerPage() {
     orderBy: { createdAt: "asc" },
   });
   const callsToday = await getCallsToday(profile);
+  const raw = await searchParams;
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(raw)) {
+    for (const item of Array.isArray(value) ? value : value == null ? [] : [value]) params.append(key, item);
+  }
+  const parsed = dialerQuery.safeParse(scalarQuery(params) ?? { rejected: true });
+  if (parsed.success && parsed.data.leadId) redirect(`/dashboard/call/${encodeURIComponent(parsed.data.leadId)}`);
+  const invalidLeadLink = !parsed.success;
 
   return (
     <div className="min-w-0 p-4 pb-8 sm:p-6 lg:p-8">
@@ -38,8 +53,10 @@ export default async function DialerPage() {
         </Link>
       </div>
 
+      <p className="mt-3 text-sm"><Link href="/dashboard/leads" className="inline-flex min-h-11 items-center text-primary">Call one lead</Link> from the lead board. That opens a separate page and does not start this list.</p>
+      {invalidLeadLink && <p role="alert" className="mt-3">Invalid lead link. The list dialer stays available. Open Call from the lead again.</p>}
       <div className="my-4"><CallsTodayCard initial={callsToday} /></div>
-      <DialerPanel smartViews={smartViews} />
+      <DialerPanel smartViews={smartViews} voiceProvider={voiceProvider()} recording={recordingMode()} />
     </div>
   );
 }

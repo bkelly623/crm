@@ -1,3 +1,5 @@
+import { AssistantChat } from "@/components/assistant/assistant-chat";
+import { canUseAssistant } from "@/lib/assistant/access";
 import { salesLeadScope } from "@/lib/leads/access";
 import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -35,6 +37,7 @@ export default async function DashboardLayout({
         taskCount={taskCount}
       />
       <main className="min-w-0 flex-1 pb-[env(safe-area-inset-bottom)]">{children}</main>
+      {canUseAssistant(profile) && <AssistantChat />}
     </div>
   );
 }

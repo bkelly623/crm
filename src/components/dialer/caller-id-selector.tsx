@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { filterControl } from "@/components/leads/organizer-select";
-const numberSchema = z.object({ sid: z.string().regex(/^PN[0-9a-fA-F]{32}$/), phoneNumber: z.string().regex(/^\+[1-9][0-9]{1,14}$/), friendlyName: z.string() });
+// Twilio phone SID or Telnyx phone-number resource id. Values are not rewritten between providers.
+const numberSchema = z.object({ sid: z.string().regex(/^(?:PN[0-9a-fA-F]{32}|[0-9]{8,32})$/), phoneNumber: z.string().regex(/^\+[1-9][0-9]{1,14}$/), friendlyName: z.string() });
 const inventorySchema = z.object({ numbers: z.array(numberSchema).max(50), nextPage: z.number().int().min(1).max(99).nullable(), hasMore: z.boolean(), truncated: z.boolean() });
 type OwnedNumber = z.infer<typeof numberSchema>;
 

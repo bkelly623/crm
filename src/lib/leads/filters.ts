@@ -6,6 +6,7 @@ export interface SmartViewFilters {
   myLeadsOnly?: boolean;
   setterId?: string;
   search?: string;
+  industry?: string;
 }
 
 export function buildLeadWhere(
@@ -39,6 +40,10 @@ export function buildLeadWhere(
       { phone: { contains: filters.search } },
       { email: { contains: filters.search, mode: "insensitive" } },
     ];
+  }
+
+  if (filters.industry) {
+    where.industry = filters.industry;
   }
 
   return where;

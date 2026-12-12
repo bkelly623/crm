@@ -1,0 +1,5 @@
+# Manual Email Sent and older-history release
+Production dpl_CQNbPmPsa9jFVkWkPyVYQbct1ibS, https://crm-haycf9evx-b-kellys-projects.vercel.app verified READY through canonical crm-sepia-xi.vercel.app; both canonical aliases listed.
+Parent independently ran focused36 tests, local real PostgreSQL4 tests, full suite, lint/typecheck/build successfully. Added lead_activities under bounded transaction, journal dirtyharry/workspace/lead-activities-migration; exact readback postgres owner,RLS enabled,anon/authenticated denied,initial empty table,prior leads/calls/intents counts unchanged.
+Manual Email Sent activity visible lead details and dialer, explicitly human-marked external send, no emails sent. Idempotent client key and exact save confirmation. History loads older attempts with bounded keyset stream scans, dedup recipient legs, no recording URLs. User testing not requested; authenticated production clicks not performed.
+Email sequence integration absent and remains pending. Recording playback unchanged. Audio/hangup source and30second cutoff untouched. Git push/reputation/source discovery still pending; do not claim directives complete.

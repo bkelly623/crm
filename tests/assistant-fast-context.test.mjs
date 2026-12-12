@@ -1,0 +1,11 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {buildCrmPrompt,selectLeadBrief} from '../scripts/assistant/fast-context.mjs';
+const briefs=[{leadId:'jay1',name:'Jay',aliases:['jay','pats towing'],context:'LANDLINE_ROUTING'},{leadId:'patrick1',name:'Patrick',aliases:['patrick','electric city'],context:'PATRICK_PRIVATE_NUMBER'}];
+test('supplies short usable answer first and preserves literal request and checks',()=>{const text='Give me the onboarding sheet';const p=buildCrmPrompt({page:'/dashboard',text,brief:'confirmed T-Mobile'});assert.ok(p.includes('confirmed T-Mobile'));assert.ok(p.includes('short usable answer first'));assert.ok(p.includes('Never skip execution-time identity, permission, price, or duplicate-action checks'));assert.ok(p.endsWith(text))});
+test('Jay page never receives Patrick packet',()=>{const p=buildCrmPrompt({page:'/dashboard/call/jay1',text:'We are onboarding',briefs});assert.ok(p.includes('LANDLINE_ROUTING'));assert.ok(!p.includes('PATRICK_PRIVATE_NUMBER'))});
+test('explicit named lead takes precedence but flags page conflict',()=>{const p=selectLeadBrief({page:'/dashboard/call/jay1',text:'Patrick needs setup',briefs});assert.ok(p.includes('PATRICK_PRIVATE_NUMBER'));assert.ok(p.includes('differs from the page'));assert.ok(!p.includes('LANDLINE_ROUTING'))});
+test('unknown lead must lookup, not inherit old prospect',()=>{const p=selectLeadBrief({page:'/dashboard/call/other',text:'Onboarding',briefs});assert.ok(p.includes('other'));assert.ok(!p.includes('PRIVATE_NUMBER'));assert.ok(!p.includes('LANDLINE_ROUTING'))});
+test('short confirmation retains page context',()=>{assert.ok(selectLeadBrief({page:'/dashboard/call/jay1',text:'Yes hurry up',briefs}).includes('LANDLINE_ROUTING'))});
+test('multiple named leads do not silently select',()=>{assert.match(selectLeadBrief({text:'Jay and Patrick',briefs}),/Multiple prospects/)});
+test('action contract uses saved lead number and reconciles repeats',()=>{const p=buildCrmPrompt({page:'/dashboard/call/jay1',text:'Call the listed lead number',briefs});assert.ok(p.includes('Look it up yourself'));assert.ok(p.includes('ask that one question ONCE'));assert.ok(p.includes('downloaded capture must be reused'));assert.ok(p.includes('40–100 words'))});

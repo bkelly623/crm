@@ -1,0 +1,11 @@
+# November 20 calling-tone repair
+
+Production READY: dpl_GRWyZAKJkRzfYNTcf2uRD7Gy9spq; canonical https://crm-sepia-xi.vercel.app. Independently inspected alias and fetched /_next/static/chunks/3145-3b669262cf6ea603.js: new recovery copy present, Enable calling tone absent. Older immutable deployment URLs and already-open tabs do not update automatically; open canonical after ending a call.
+
+Cursor worker exited authentication-required without edits. Main agent implemented directly; no paid fallback.
+
+Reproduced three failures in tests/tone-interruption-recovery.test.tsx: already-unlocked context suspension did not resume automatically; foreground did not resume ringback; unwanted tone button existed. Existing Call/Start synchronous unlock and persistent context already existed. Added bounded same-context resume on ringback statechange, canceled on stop/teardown, and foreground resume. Prepare now also unlocks within its genuine click. Removed separate tone button; retained honest suspension status if browser refuses. Corrected misleading 'call audio is playing' label: HTML playback enabled is not incoming audio proof. Preserved manual/sequential call paths and unchanged provider controls.
+
+Tests: RED 3 failures, then full Vitest 117 files/1236 tests passed. tsc --noEmit and scoped ESLint passed. npm run build passed; Vercel build passed. Existing normal-policy Chromium autoplay harness measured nonzero generated tone for delayed first and automatic second/third calls with one context, zero after recipient answer. Local WebRTC generated-audio loopback also passed. These are not physical Android/PSTN acceptance. Initial full-test command timed out at180s; successful rerun allowed600s and completed202.55s.
+
+IMPORTANT remaining unresolved: two historical browser/Telnyx media transports never established (ICE checking, DTLS new, no candidate pair, zero sent RTP). Tone recovery is not a cure for failed ICE negotiation. No unsupported TURN/network settings changed; no provider calls or test dialing. Hines had delivered RTP and remains a different audibility issue. Full underlying network/audio failure has NOT been fixed or live-verified. Evidence under dirtyharry/workspace/silent-call-investigation.

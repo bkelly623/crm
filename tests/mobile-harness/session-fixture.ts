@@ -1,7 +1,7 @@
 // Browser-only synthetic session, never imported by application source.
 import { lead } from './server';
 import type { VoiceCall } from '../../src/components/dialer/browser-dialer';
-export const enabled = new URLSearchParams(location.search).get('scenario') === 'sequential';
+export const enabled = ["sequential", "individual"].includes(new URLSearchParams(location.search).get("scenario") ?? "");
 let posts = 0;
 const notes = new Map<string, string>();
 const writes: { path: string; body: Record<string, unknown> }[] = [];

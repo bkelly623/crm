@@ -9,7 +9,7 @@ import { PUT, DELETE } from "@/app/api/leads/[id]/organizers/[kind]/route";
 import { LeadWorkspace } from "@/components/leads/lead-workspace";
 const tag = { id: "clx1234560000abcd123456789", name: "High Priority", leads: [] };
 const list = { id: "clx1234560000abcd123456780", name: "Pennsylvania", leads: [] };
-const lead = { id: "lead-1", businessName: "Fixture business", contactName: null, phone: null, email: null, website: null, revenue: null, location: null, industry: null, sicCode: null, market: null, type: null, sdrStatus: "no_contact", segment: "active" as const, notes: "Saved notes" };
+const lead = { id: "lead-1", businessName: "Fixture business", contactName: null, phone: null, email: null, website: null, revenue: null, location: null, industry: null, sicCode: null, market: null, type: null, sdrStatus: "no_contact", segment: "active" as const, notes: "Saved notes", callNotes: null };
 beforeEach(() => {
   vi.resetAllMocks(); m.profile.mockResolvedValue({ id: "rep", role: "sales_rep" }); m.leadFind.mockResolvedValue(lead); m.leadUpdate.mockResolvedValue(lead);
   m.tagFind.mockResolvedValue([tag]); m.listFind.mockResolvedValue([list]); m.tagOne.mockResolvedValue(tag); m.listOne.mockResolvedValue(list);
@@ -27,7 +27,7 @@ beforeEach(() => {
 afterEach(cleanup);
 function open() {
   render(<LeadWorkspace lead={lead} initialTasks={[]} currentUserId="rep" />);
-  fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "Unsaved promise" } });
+  fireEvent.change(screen.getByLabelText("Call notes"), { target: { value: "Unsaved promise" } });
   fireEvent.click(screen.getByRole("button", { name: "Edit tags and lists" }));
 }
 it.each(["tag", "list"])("creates a %s through the catalog route without changing lead fields", async kind => {
@@ -35,7 +35,7 @@ it.each(["tag", "list"])("creates a %s through the catalog route without changin
   fireEvent.change(screen.getByLabelText(`New ${kind} name`), { target: { value: `New ${kind}` } });
   fireEvent.click(screen.getByRole("button", { name: `Create ${kind}` }));
   await screen.findByRole("button", { name: kind === "tag" ? "Add tag New tag" : "Add to list New list" });
-  expect(screen.getByLabelText("Notes")).toHaveProperty("value", "Unsaved promise");
+  expect(screen.getByLabelText("Call notes")).toHaveProperty("value", "Unsaved promise");
   expect(m.leadUpdate).not.toHaveBeenCalled();
 });
 it("shows pending membership state, retains selection on failure and retries safely", async () => {
@@ -48,7 +48,7 @@ it("shows pending membership state, retains selection on failure and retries saf
   await waitFor(() => expect(fail).toBeTypeOf("function")); fail(new Error("private failure"));
   await screen.findByRole("alert");
   expect(screen.queryByRole("button", { name: "Remove tag High Priority" })).toBeNull();
-  expect(screen.getByLabelText("Notes")).toHaveProperty("value", "Unsaved promise");
+  expect(screen.getByLabelText("Call notes")).toHaveProperty("value", "Unsaved promise");
   fireEvent.click(screen.getByRole("button", { name: "Add tag High Priority" }));
   await screen.findByRole("button", { name: "Remove tag High Priority" });
 });
@@ -77,7 +77,7 @@ it("shows lazy loading and retryable catalog errors without breaking the lead fo
   await screen.findByRole("alert");
   fireEvent.click(screen.getByRole("button", { name: "Reload tags" }));
   await screen.findByRole("button", { name: "Add tag High Priority" });
-  expect(screen.getByLabelText("Notes")).toHaveProperty("value", "Unsaved promise");
+  expect(screen.getByLabelText("Call notes")).toHaveProperty("value", "Unsaved promise");
 });
 it("loads the next bounded catalog page and uses phone-sized controls", async () => {
   const first = Array.from({ length: 51 }, (_, i) => ({ ...tag, id: `c${String(i).padStart(24, "0")}`, name: `Tag ${i}` }));
@@ -96,6 +96,6 @@ it("edits tag/list memberships through real routes without discarding unsaved le
   expect(await screen.findByRole("button", { name: "Remove tag High Priority" })).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "Remove from list Pennsylvania" }));
   await screen.findByRole("button", { name: "Add to list Pennsylvania" });
-  expect(screen.getByLabelText("Notes")).toHaveProperty("value", "Unsaved promise");
+  expect(screen.getByLabelText("Call notes")).toHaveProperty("value", "Unsaved promise");
   expect(m.tagOne).toHaveBeenCalled(); expect(m.listDelete).toHaveBeenCalled();
 });

@@ -10,6 +10,7 @@ export const leadEditSchema = z.object({
   sdrStatus: z.enum(SDR_STATUSES.map(s => s.value) as [string, ...string[]]),
   segment: z.enum(["active", "won", "trashed"]),
   notes: z.string().max(20000).nullable(),
+  callNotes: z.string().max(20000).nullable(),
 }).partial().strict().refine(v => Object.keys(v).length > 0, "No changes supplied");
 export const leadUpdateSchema = leadEditSchema.innerType().extend({
   setterId: z.string().uuid().nullable().optional(),

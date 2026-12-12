@@ -1,0 +1,8 @@
+# Parent review findings before release
+These are source-verified issues, not optional followups.
+1. attempt-history deduplicates calls against intent PARENT IDs, but actual persistence writes CHILD identifiers: src/lib/twilio/call-lifecycle.ts line39 call.twilioCallSid=event.callSid for child; src/lib/telnyx/call-lifecycle.ts lines96-101 calls.provider_call_id=intent.childControlId. Join/dedup against childCallSid / telnyx child control ID, not parent. Tests must use distinct actual parent/child IDs. Include correlated parent-only attempts but label accurate state; don't call unbound expiration a dialed recipient.
+2. api/leads attemptMap catches call/history query errors and returns [] so UI says No call history yet on DB failure. Must expose unavailable state or fail route honestly, not no history. Similar detail intent/provider read catches yield silent incomplete history.
+3. detail page passes entire Prisma lead object including included calls (recordingUrl) to client LeadWorkspace. Use explicit allowed lead fields or remove nested calls/tasks before serializing lead prop. Never allow raw private provider URL to browser through nested props just because rendered timeline hides it.
+4. detail limits calls and intents to 50 each but card says Full call history. Paginate/load more or accurately say Recent call history and show truncation. User needs access to actual past attempts, not unexplained omissions.
+5. list-attempts.ts appears unused and uses only Twilio identifiers; don't introduce a second divergent helper.
+No deployment until these and six test failures/typecheck addressed. Recording playback still unsupported; don't claim finished user requirement.

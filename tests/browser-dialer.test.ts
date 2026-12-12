@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { BrowserDialer, type DialerDependencies } from "@/components/dialer/browser-dialer";
+import { SequentialSession } from "@/components/dialer/sequential-session";
 const reply = (data: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: async () => data } as Response);
 function fixture() {
   const fetcher = vi.fn< typeof fetch >(() => reply({ intent: null }));
@@ -93,9 +94,10 @@ it("refreshes tokens without reconnecting and holds on refresh failure", async (
 it("polls with bounded backoff, reconcile sends no body and never retries a dial", async () => {
   const f = fixture(); const timers: { cb: () => void; delay: number }[] = [];
   vi.mocked(f.deps.schedule).mockImplementation((cb, delay) => { timers.push({ cb, delay }); return 1 as unknown as ReturnType<typeof setTimeout>; });
-  f.fetcher.mockImplementation(() => reply({ intent: status() })); await f.dialer.recover();
+  f.fetcher.mockImplementation(() => reply({ intent: status({ state: "uncertain", parentStatus: null, childStatus: null }) })); await f.dialer.recover();
   for (let i = 0; i < 20 && timers[i]; i++) { await timers[i].cb(); }
-  expect(timers.length).toBeGreaterThan(1); expect(timers.length).toBeLessThanOrEqual(8);
+  expect(timers.length).toBeGreaterThan(1); expect(timers.length).toBeLessThanOrEqual(9);
+  expect(f.fetcher.mock.calls.filter(([url, init]) => String(url).endsWith("/reconcile") && init?.method === "POST")).toHaveLength(2);
   expect(f.dialer.snapshot.pollingPaused).toBe(true);
   expect(timers[1].delay).toBeGreaterThan(timers[0].delay);
   expect(f.dialer.snapshot.locked).toBe(true);
@@ -135,6 +137,31 @@ it("old call events cannot relock a manually wrapped session", async () => {
   await f.dialer.check(); f.dialer.wrapUp(); f.events.disconnect();
   expect(f.dialer.snapshot.locked).toBe(false);
 });
+it("surfaces a rejected browser hangup and keeps the server hold", async () => {
+  const f = await prepared(); await f.dialer.start("lead-1", "PN-fixture");
+  f.call.disconnect.mockRejectedValueOnce(new Error("bye failed"));
+  f.dialer.hangUp();
+  await vi.waitFor(() => expect(f.dialer.snapshot.error).toMatch(/Hang up did not finish/));
+  expect(f.dialer.snapshot.locked).toBe(true);
+  expect(f.device.destroy).not.toHaveBeenCalled();
+});
+it("wraps a rejected no-child settlement without treating it as a successful call or redialing", async () => {
+  const f = await prepared();
+  const next = vi.fn(async () => "lead-1");
+  const session = new SequentialSession(f.dialer, { selection: () => ({ listId: "list-1", callerIdSid: "PN-fixture", passId: "11111111-1111-4111-8111-111111111111", passVersion: 1 }), next });
+  await session.start();
+  f.fetcher.mockImplementation(() => reply({ intent: status({ state: "terminal", parentStatus: "completed", childStatus: null, locked: false, canStartNewIntent: true, finishedAt: null }) }));
+  await f.dialer.check();
+  expect(f.dialer.snapshot.terminalProof).toBe(false);
+  expect(f.dialer.snapshot.phase).toBe("wrapup");
+  expect(f.dialer.snapshot.locked).toBe(true);
+  expect(f.dialer.snapshot.error).toMatch(/did not start/);
+  expect(f.dialer.snapshot.autoAdvanceSafe).toBe(false);
+  expect(session.snapshot.active).toBe(false);
+  expect(session.snapshot.error).toMatch(/did not start/);
+  expect(next).toHaveBeenCalledTimes(1);
+  session.dispose();
+});
 it("Hang up cancels pending connect locally but retains the server hold", async () => {
   const f = await prepared(); let resolve!: (call: typeof f.call) => void;
   f.device.connect.mockImplementation(() => new Promise(r => { resolve = r; }));
@@ -142,6 +169,11 @@ it("Hang up cancels pending connect locally but retains the server hold", async 
   f.dialer.hangUp(); resolve(f.call); await started;
   expect(f.device.destroy).toHaveBeenCalledOnce(); expect(f.call.disconnect).toHaveBeenCalledOnce();
   expect(f.dialer.snapshot.phase).toBe("reconciling"); expect(f.dialer.snapshot.locked).toBe(true);
+  f.fetcher.mockImplementation(() => reply({ intent: status({ parentStatus: "canceled", childStatus: "completed", state: "terminal", locked: false, canStartNewIntent: true }) }));
+  await f.dialer.check();
+  expect(f.dialer.snapshot.autoAdvanceSafe).toBe(false);
+  expect(f.dialer.snapshot.error).not.toBe("");
+  expect(f.device.connect).toHaveBeenCalledOnce();
 });
 it("bounds a hung status request and keeps the lease uncertain", async () => {
   vi.useFakeTimers();
@@ -197,4 +229,42 @@ it.each(["cancel", "reject"])("SDK %s holds until server proof but never restore
 it("malformed terminal proof cannot release a still-active status", async () => {
   const f = fixture(); f.fetcher.mockImplementation(() => reply({ intent: status({ state: "connected", childStatus: "in-progress", locked: false, canStartNewIntent: true }) }));
   await f.dialer.recover(); f.dialer.wrapUp(); expect(f.dialer.snapshot.locked).toBe(true);
+});
+it("keeps polling a connected call well past the old lifetime budget and renews settlement on Hang up", async () => {
+  const f = await prepared();
+  const timers: { cb: () => void }[] = [];
+  vi.mocked(f.deps.schedule).mockImplementation(cb => { timers.push({ cb }); return timers.length as unknown as ReturnType<typeof setTimeout>; });
+  await f.dialer.start("lead-1", "PN-fixture");
+  const connected = status({ state: "connected", parentStatus: "in-progress", childStatus: "in-progress" });
+  f.fetcher.mockImplementation((url, init) => init?.method === "POST" ? reply({ requested: true }) : reply({ intent: connected }));
+  for (let i = 0; i < 16; i++) await timers.at(-1)?.cb();
+  expect(f.dialer.snapshot.phase).toBe("connected");
+  expect(f.dialer.snapshot.pollingPaused).toBe(false);
+  f.fetcher.mockImplementation((url, init) => init?.method === "POST" ? reply({ requested: true }) : reply({ intent: status({ state: "terminal", parentStatus: "completed", childStatus: "completed", locked: false, canStartNewIntent: true, finishedAt: "2026-10-15T17:13:00.000Z" }) }));
+  f.dialer.hangUp();
+  expect(f.call.disconnect).toHaveBeenCalledOnce();
+  expect(f.fetcher).toHaveBeenCalledWith("/api/dialer/intents/intent-1/hangup", expect.objectContaining({ method: "POST" }));
+  expect(f.dialer.snapshot.terminalProof).toBe(false);
+  await timers.at(-1)?.cb();
+  expect(f.dialer.snapshot.terminalProof).toBe(true);
+  expect(f.dialer.snapshot.pollingPaused).toBe(false);
+});
+it("requests the owned server hangup when the local call is already gone", async () => {
+  const f = await prepared(); await f.dialer.start("lead-1", "PN-fixture");
+  f.events.disconnect();
+  expect(f.dialer.snapshot.hasCall).toBe(false);
+  f.dialer.hangUp();
+  expect(f.fetcher).toHaveBeenCalledWith("/api/dialer/intents/intent-1/hangup", expect.objectContaining({ method: "POST" }));
+  expect(f.fetcher).toHaveBeenCalledWith("/api/dialer/intents/intent-1/reconcile", expect.objectContaining({ method: "POST" }));
+  expect(f.dialer.snapshot.terminalProof).toBe(false);
+});
+it.each(["noop", "rejected"])("requests the owned server hangup when SDK hangup is %s and does not treat that as terminal proof", async mode => {
+  const f = await prepared(); await f.dialer.start("lead-1", "PN-fixture");
+  if (mode === "rejected") f.call.disconnect.mockRejectedValueOnce(new Error("bye failed"));
+  else f.call.disconnect.mockImplementationOnce(() => undefined);
+  f.dialer.hangUp();
+  expect(f.fetcher).toHaveBeenCalledWith("/api/dialer/intents/intent-1/hangup", expect.objectContaining({ method: "POST" }));
+  if (mode === "rejected") await vi.waitFor(() => expect(f.dialer.snapshot.error).toMatch(/Hang up did not finish/));
+  expect(f.dialer.snapshot.terminalProof).toBe(false);
+  expect(f.device.destroy).not.toHaveBeenCalled();
 });

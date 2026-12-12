@@ -1,0 +1,7 @@
+# Onboarding production release
+
+Verified production deployment dpl_9CUAfgYwqXEJafheRfiGYNck2y3z READY at https://crm-nnoqtt1x5-b-kellys-projects.vercel.app; canonical crm-sepia-xi.vercel.app and crm-b-kellys-projects.vercel.app aliases read back. /dashboard/onboarding returns307 to login for anonymous users, as expected. Parent has not exercised an authenticated production editor; do not claim phone/browser end-to-end acceptance.
+
+Parent independently passed13 focused tests,2 real local PostgreSQL persistence/access tests, full Vitest command, typecheck, lint and production build. Logs in dirtyharry/cache/scratch/onboarding-parent-all-tests.log and onboarding-parent-build.log. Private additive lead_onboarding migration installed before deployment; exact table readback verified postgres owner, RLS enabled and effective anon/authenticated privileges denied. No customer records fabricated. Private migration journal dirtyharry/workspace/onboarding-release.
+
+Routes /dashboard/onboarding and /dashboard/onboarding/[leadId]; lead workspace Onboarding link. Guided setup facts, saved progress, trial dates and instructions. No payments, trial billing, texting registration, messaging activation or website-client access configured by this release. User's proposed trial-under-agency-campaign arrangement remains reported desired operating model, not provider-confirmed exception. Platform-specific website access guidance was discussed after worker build; not asserted implemented beyond generic website platform/access fields and guide.
