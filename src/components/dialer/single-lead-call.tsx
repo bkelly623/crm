@@ -5,6 +5,7 @@ import { useBrowserDialer } from "./use-browser-dialer";
 import { BrowserCallControls } from "./browser-call-controls";
 import { filterControl } from "@/components/leads/organizer-select";
 import { leadEditSchema } from "@/lib/leads/validation";
+import { VoiceNoteButton, type VoiceNoteResult } from "@/components/voice/voice-note-button";
 import { CallRecordingControl } from "./call-recording-control";
 import { IndividualLeadWorkspace } from "./individual-lead-workspace";
 import { LeadRecordings } from "@/components/leads/lead-recordings";
@@ -99,6 +100,16 @@ function ManualCallNotes({ leadId, onHangUp }: { leadId: string; onHangUp?: () =
           <button className={filterControl} onClick={() => open(saved ? `${saved}\n` : "")}>Add to notes</button>
         </div>
         : <>
+          <VoiceNoteButton
+            leadId={leadId}
+            getSnapshot={() => ({ callNotes: draft })}
+            onApply={(patch: VoiceNoteResult) => {
+              if (patch.notes !== undefined) { setDraft(patch.notes); setMessage(""); }
+            }}
+            capabilities={{ callNotes: true, followUp: false }}
+            disabled={load !== "ready" || saving}
+            controlClassName={filterControl}
+          />
           <textarea ref={editor} aria-label="Notes draft" className={filterControl + " min-h-32"} rows={5} value={draft} maxLength={20000} disabled={saving} onChange={event => { setDraft(event.target.value); setMessage(""); }} />
           <div className="grid grid-cols-2 gap-2">
             <button className={filterControl} disabled={saving || !dirty} onClick={() => void save()}>{saving ? "Saving notes…" : "Save notes"}</button>

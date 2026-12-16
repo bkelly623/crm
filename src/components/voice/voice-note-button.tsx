@@ -75,6 +75,17 @@ export function VoiceNoteButton({
   const startedAtRef = useRef(0);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const stopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const aliveRef = useRef(true);
+  const generationRef = useRef(0);
+  const voiceFetchRef = useRef<AbortController | null>(null);
+  const leadIdRef = useRef(leadId);
+  const onApplyRef = useRef(onApply);
+  const getSnapshotRef = useRef(getSnapshot);
+  const capabilitiesRef = useRef(capabilities);
+  onApplyRef.current = onApply;
+  getSnapshotRef.current = getSnapshot;
+  capabilitiesRef.current = capabilities;
+  leadIdRef.current = leadId;
 
   const cleanupStream = useCallback(() => {
     recorderRef.current = null;
@@ -88,7 +99,22 @@ export function VoiceNoteButton({
     stopTimerRef.current = null;
   }, []);
 
-  useEffect(() => () => cleanupStream(), [cleanupStream]);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      generationRef.current += 1;
+      voiceFetchRef.current?.abort();
+      voiceFetchRef.current = null;
+      cleanupStream();
+    };
+  }, [cleanupStream]);
+
+  useEffect(() => {
+    generationRef.current += 1;
+    voiceFetchRef.current?.abort();
+    voiceFetchRef.current = null;
+  }, [leadId]);
 
   const finishRecording = useCallback(async () => {
     const recorder = recorderRef.current;
@@ -112,38 +138,59 @@ export function VoiceNoteButton({
     body.append("audio", blob, mime.includes("mp4") ? "note.m4a" : "note.webm");
     body.append("timezone", Intl.DateTimeFormat().resolvedOptions().timeZone);
     body.append("nowLocal", localNowIso());
-    if (leadId) body.append("leadId", leadId);
-    if (businessName) body.append("businessName", businessName);
+    const sessionLeadId = leadId;
+    const requestGeneration = generationRef.current;
+  const boundBusinessName = businessName;
+    if (sessionLeadId) body.append("leadId", sessionLeadId);
+    if (boundBusinessName) body.append("businessName", boundBusinessName);
+
+    const abort = new AbortController();
+    voiceFetchRef.current?.abort();
+    voiceFetchRef.current = abort;
 
     try {
-      const response = await fetch("/api/voice-notes", { method: "POST", body });
+      const response = await fetch("/api/voice-notes", { method: "POST", body, signal: abort.signal });
       const data = (await response.json()) as VoiceNoteResult & { summary?: string; warning?: string; error?: string };
       if (!response.ok) throw new Error(data.error || "Voice request failed");
 
-      const snap = getSnapshot();
+      if (
+        !aliveRef.current ||
+        abort.signal.aborted ||
+        requestGeneration !== generationRef.current ||
+        sessionLeadId !== leadIdRef.current
+      ) {
+        return;
+      }
+
+      const caps = capabilitiesRef.current;
+      const snap = getSnapshotRef.current();
       setUndoSnapshot(snap);
 
       const patch: VoiceNoteResult = {};
-      if (capabilities.callNotes && data.notes) {
+      if (caps.callNotes && data.notes) {
         patch.notes = appendVoiceCallNotes(snap.callNotes ?? "", data.notes);
       }
-      if (capabilities.followUp) {
+      if (caps.followUp) {
         if (data.followUpNote) patch.followUpNote = data.followUpNote;
         if (data.followUpAt) patch.followUpAt = data.followUpAt;
-      } else if (capabilities.callNotes === false && data.notes) {
+      } else if (caps.callNotes === false && data.notes) {
         patch.followUpNote = data.notes;
       }
 
-      onApply(patch);
+      onApplyRef.current(patch);
       const line = [data.summary, data.warning].filter(Boolean).join(" ");
       setSummary(line || "Filled from voice. Review, then save.");
     } catch (e) {
+      if (abort.signal.aborted || requestGeneration !== generationRef.current) return;
       setError(e instanceof Error ? e.message : "Could not process voice note.");
     } finally {
-      setPhase("idle");
-      setElapsed(0);
+      if (voiceFetchRef.current === abort) voiceFetchRef.current = null;
+      if (aliveRef.current && requestGeneration === generationRef.current) {
+        setPhase("idle");
+        setElapsed(0);
+      }
     }
-  }, [businessName, capabilities.callNotes, capabilities.followUp, cleanupStream, getSnapshot, leadId, onApply]);
+  }, [businessName, cleanupStream, leadId]);
 
   const startRecording = useCallback(async () => {
     setError("");
@@ -187,13 +234,14 @@ export function VoiceNoteButton({
 
   const undo = () => {
     if (!undoSnapshot) return;
+    const caps = capabilitiesRef.current;
     const patch: VoiceNoteResult = {};
-    if (capabilities.callNotes) patch.notes = undoSnapshot.callNotes ?? "";
-    if (capabilities.followUp) {
+    if (caps.callNotes) patch.notes = undoSnapshot.callNotes ?? "";
+    if (caps.followUp) {
       patch.followUpNote = undoSnapshot.followUpNote ?? "";
       patch.followUpAt = undoSnapshot.followUpDue ?? "";
     }
-    onApply(patch);
+    onApplyRef.current(patch);
     setUndoSnapshot(null);
     setSummary("");
   };

@@ -3,6 +3,7 @@ import { LeadFollowUps } from "./lead-follow-ups";
 import { LeadOrganizers } from "./lead-organizers";
 import { useCallback, useEffect, useState } from "react";
 import { VoiceNoteButton, type VoiceNoteResult } from "@/components/voice/voice-note-button";
+import { applyLeadVoicePatch, emptyFollowUpDraft, leadVoiceSnapshot } from "./lead-voice-draft";
 import type { FormEvent } from "react";
 import type { Lead, Task } from "@prisma/client";
 import { SDR_STATUSES } from "@/lib/leads/constants";
@@ -20,24 +21,37 @@ export function LeadWorkspace({ lead, initialTasks, currentUserId, embedded = fa
   const initial = Object.fromEntries([...fields.map(([key]) => key), "sdrStatus", "segment", "callNotes"].map(key => [key, lead[key as keyof WorkspaceLead] ?? ""])) as Record<string, string>;
   const [draft, setDraft] = useState(initial);
   const [saved, setSaved] = useState(initial);
+  const [followUp, setFollowUp] = useState(emptyFollowUpDraft);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const dirty = Object.keys(draft).some(key => draft[key] !== saved[key]);
+  const followUpDirty = Boolean(followUp.note.trim() || followUp.due);
+  const [followUpBusy, setFollowUpBusy] = useState(false);
   useEffect(() => {
-    if (!dirty && !saving) return;
+    const next = Object.fromEntries([...fields.map(([key]) => key), "sdrStatus", "segment", "callNotes"].map(key => [key, lead[key as keyof WorkspaceLead] ?? ""])) as Record<string, string>;
+    setDraft(next);
+    setSaved(next);
+    setFollowUp(emptyFollowUpDraft());
+    setError("");
+    setMessage("");
+    // Intentionally keyed on id only — refetches for the same lead must not wipe drafts.
+  }, [lead.id]); // eslint-disable-line react-hooks/exhaustive-deps -- sync form when navigating to another lead
+  useEffect(() => {
+    if (!dirty && !followUpDirty && !saving) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, saving]);
+  }, [dirty, followUpDirty, saving]);
   function change(key: string, value: string) { setDraft(d => ({ ...d, [key]: value })); setMessage(""); }
-  const applyVoiceNotes = useCallback((patch: VoiceNoteResult) => {
-    if (patch.notes !== undefined) {
-      setDraft(d => ({ ...d, callNotes: patch.notes! }));
-      setMessage("");
-    }
+  const applyVoice = useCallback((patch: VoiceNoteResult) => {
+    applyLeadVoicePatch(patch, {
+      setCallNotes: value => setDraft(d => ({ ...d, callNotes: value })),
+      setFollowUp: next => setFollowUp(f => ({ ...f, ...next })),
+      clearStatus: () => setMessage(""),
+    });
   }, []);
-  const voiceSnapshot = useCallback(() => ({ callNotes: draft.callNotes }), [draft.callNotes]);
+  const voiceSnapshot = useCallback(() => leadVoiceSnapshot(draft.callNotes, followUp), [draft.callNotes, followUp]);
   async function save(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
@@ -86,12 +100,12 @@ export function LeadWorkspace({ lead, initialTasks, currentUserId, embedded = fa
             </label>
           </div>
           <VoiceNoteButton
+            key={lead.id}
             leadId={lead.id}
             businessName={lead.businessName ?? undefined}
             getSnapshot={voiceSnapshot}
-            onApply={applyVoiceNotes}
-            capabilities={{ callNotes: true, followUp: false }}
-            disabled={saving}
+            onApply={applyVoice}
+            disabled={saving || followUpBusy}
             controlClassName={button + " border border-primary bg-white text-primary"}
           />
           <label className="block text-sm font-medium">Call notes
@@ -105,6 +119,15 @@ export function LeadWorkspace({ lead, initialTasks, currentUserId, embedded = fa
       </form>
     </section>
     <LeadOrganizers leadId={lead.id} />
-    <LeadFollowUps leadId={lead.id} initialTasks={initialTasks} currentUserId={currentUserId} />
+    <LeadFollowUps
+      key={lead.id}
+      leadId={lead.id}
+      initialTasks={initialTasks}
+      currentUserId={currentUserId}
+      sharedFollowUpDraft={followUp}
+      onSharedFollowUpChange={patch => setFollowUp(f => ({ ...f, ...patch }))}
+      onSharedFollowUpClear={() => setFollowUp(emptyFollowUpDraft())}
+      onFollowUpBusyChange={setFollowUpBusy}
+    />
   </div>;
 }

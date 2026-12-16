@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useEffect, useState } from "react";
 import { VoiceNoteButton } from "@/components/voice/voice-note-button";
 
 class MockMediaRecorder {
@@ -40,7 +41,7 @@ beforeEach(() => {
 
 describe("VoiceNoteButton", () => {
   it("toggles recording and fills drafts without auto-save", async () => {
-    const fetchMock = vi.fn(async () =>
+    const fetchMock = vi.fn<typeof fetch>(async () =>
       Response.json({
         notes: "Hot lead",
         followUpNote: "Check in",
@@ -72,8 +73,8 @@ describe("VoiceNoteButton", () => {
   });
 
   it("undo restores snapshot", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ notes: "New bit", summary: "Filled from voice: notes." })));
-  const onApply = vi.fn();
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => Response.json({ notes: "New bit", summary: "Filled from voice: notes." })));
+    const onApply = vi.fn();
     render(<VoiceNoteButton getSnapshot={() => ({ callNotes: "Before" })} onApply={onApply} capabilities={{ callNotes: true, followUp: false }} />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Speak/i })); });
     await waitFor(() => expect(screen.getByRole("button", { name: /Stop voice note/i })).toBeTruthy());
@@ -91,5 +92,87 @@ describe("VoiceNoteButton", () => {
     render(<VoiceNoteButton getSnapshot={() => ({})} onApply={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /Speak/i }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/permission denied/i));
+  });
+
+  it("drops a stale voice response after leadId changes before fetch completes", async () => {
+    let releaseLeadA!: (value: Response) => void;
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input) === "/api/voice-notes" && init?.method === "POST") {
+        const body = init.body as FormData;
+        const postedLead = body.get("leadId");
+        return new Promise<Response>(resolve => {
+          if (postedLead === "lead-a") releaseLeadA = resolve;
+          else resolve(Response.json({ notes: "Wrong lead", summary: "nope" }));
+        });
+      }
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    function Harness({ leadId }: { leadId: string }) {
+      const [notes, setNotes] = useState("Notes A");
+      useEffect(() => { setNotes(leadId === "lead-a" ? "Notes A" : "Notes B"); }, [leadId]);
+      return (
+        <>
+          <p data-testid="notes">{notes}</p>
+          <VoiceNoteButton
+            leadId={leadId}
+            getSnapshot={() => ({ callNotes: notes })}
+            onApply={patch => { if (patch.notes !== undefined) setNotes(patch.notes); }}
+          />
+        </>
+      );
+    }
+
+    const view = render(<Harness leadId="lead-a" />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Speak/i })); });
+    await waitFor(() => screen.getByRole("button", { name: /Stop voice note/i }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Stop voice note/i })); });
+
+    view.rerender(<Harness leadId="lead-b" />);
+    await waitFor(() => expect(screen.getByTestId("notes").textContent).toBe("Notes B"));
+
+    await act(async () => {
+      releaseLeadA(Response.json({ notes: "Stale for A", summary: "Should not apply" }));
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.getByTestId("notes").textContent).toBe("Notes B");
+    expect(screen.queryByText(/Should not apply/)).toBeNull();
+  });
+
+  it("appends using notes typed while the voice request is in flight", async () => {
+    let release!: (value: Response) => void;
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input) === "/api/voice-notes" && init?.method === "POST") {
+        return new Promise<Response>(resolve => { release = resolve; });
+      }
+      return Response.json({});
+    }));
+
+    function Harness() {
+      const [notes, setNotes] = useState("Before stop");
+      return (
+        <>
+          <textarea aria-label="Call notes" value={notes} onChange={e => setNotes(e.target.value)} />
+          <VoiceNoteButton getSnapshot={() => ({ callNotes: notes })} onApply={patch => { if (patch.notes !== undefined) setNotes(patch.notes); }} capabilities={{ callNotes: true, followUp: false }} />
+        </>
+      );
+    }
+
+    render(<Harness />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Speak/i })); });
+    await waitFor(() => screen.getByRole("button", { name: /Stop voice note/i }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Stop voice note/i })); });
+    fireEvent.change(screen.getByLabelText("Call notes"), { target: { value: "Before stop typed while pending" } });
+
+    await act(async () => {
+      release!(Response.json({ notes: "Voice bit", summary: "ok" }));
+    });
+
+    await waitFor(() => {
+      const value = (screen.getByLabelText("Call notes") as HTMLTextAreaElement).value;
+      expect(value).toMatch(/Before stop typed while pending/);
+      expect(value).toMatch(/Voice bit/);
+    });
   });
 });

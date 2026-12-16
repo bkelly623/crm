@@ -1,24 +1,57 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { followUpSchema } from "@/lib/leads/validation";
 import type { WorkspaceTask } from "./lead-workspace";
 import { VoiceNoteButton, type VoiceNoteResult } from "@/components/voice/voice-note-button";
+import type { FollowUpDraft } from "./lead-voice-draft";
 const control = "min-h-11 w-full min-w-0 rounded-lg border border-border px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-primary";
 const button = "min-h-11 rounded-lg bg-primary px-4 py-2 text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary";
-export function LeadFollowUps({ leadId, initialTasks, currentUserId }: { leadId: string; initialTasks: WorkspaceTask[]; currentUserId: string }) {
+export function LeadFollowUps({
+  leadId,
+  initialTasks,
+  currentUserId,
+  sharedFollowUpDraft,
+  onSharedFollowUpChange,
+  onSharedFollowUpClear,
+  onFollowUpBusyChange,
+}: {
+  leadId: string;
+  initialTasks: WorkspaceTask[];
+  currentUserId: string;
+  sharedFollowUpDraft?: FollowUpDraft;
+  onSharedFollowUpChange?: (patch: Partial<FollowUpDraft>) => void;
+  onSharedFollowUpClear?: () => void;
+  onFollowUpBusyChange?: (busy: boolean) => void;
+}) {
+  const shared = sharedFollowUpDraft !== undefined && onSharedFollowUpChange !== undefined;
+  const [localNote, setLocalNote] = useState("");
+  const [localDue, setLocalDue] = useState("");
+  const note = shared ? sharedFollowUpDraft.note : localNote;
+  const due = shared ? sharedFollowUpDraft.due : localDue;
+  const draftRef = useRef({ note, due });
+  draftRef.current = { note, due };
+  function setNote(value: string) { shared ? onSharedFollowUpChange!({ note: value }) : setLocalNote(value); }
+  function setDue(value: string) { shared ? onSharedFollowUpChange!({ due: value }) : setLocalDue(value); }
   const [tasks, setTasks] = useState(initialTasks);
-  const [note, setNote] = useState("");
-  const [due, setDue] = useState("");
   const [adding, setAdding] = useState(false);
+  useEffect(() => { onFollowUpBusyChange?.(adding); }, [adding, onFollowUpBusyChange]);
   const [completing, setCompleting] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const applyVoice = useCallback((patch: VoiceNoteResult) => {
-    if (patch.followUpNote !== undefined) { setNote(patch.followUpNote); setMessage(""); }
-    if (patch.followUpAt !== undefined) setDue(patch.followUpAt);
-    if (patch.notes !== undefined && patch.followUpNote === undefined) { setNote(patch.notes); setMessage(""); }
-  }, []);
+    const next: Partial<FollowUpDraft> = {};
+    if (patch.followUpNote !== undefined) next.note = patch.followUpNote;
+    else if (patch.notes !== undefined) next.note = patch.notes;
+    if (patch.followUpAt !== undefined) next.due = patch.followUpAt;
+    if (!Object.keys(next).length) return;
+    if (shared) onSharedFollowUpChange!({ ...next });
+    else {
+      if (next.note !== undefined) setLocalNote(next.note);
+      if (next.due !== undefined) setLocalDue(next.due);
+    }
+    setMessage("");
+  }, [shared, onSharedFollowUpChange]);
   const voiceSnapshot = useCallback(() => ({ followUpNote: note, followUpDue: due }), [note, due]);
   async function add(event: FormEvent) {
     event.preventDefault();
@@ -27,13 +60,20 @@ export function LeadFollowUps({ leadId, initialTasks, currentUserId }: { leadId:
     const date = new Date(due);
     const parsed = followUpSchema.safeParse({ leadId, note, dueAt: Number.isFinite(date.getTime()) ? date.toISOString() : "" });
     if (!parsed.success) { setError("Enter a follow-up note (up to 2000 characters) and valid due date and time."); return; }
+    const submitted = { note, due };
     setAdding(true);
     try {
       const response = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(parsed.data) });
       if (!response.ok) throw new Error("Failed");
       const { task } = await response.json();
       setTasks(previous => [...previous, task].sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime()));
-      setNote(""); setDue(""); setMessage("Follow-up created.");
+      const current = draftRef.current;
+      const unchanged = current.note === submitted.note && current.due === submitted.due;
+      if (unchanged) {
+        if (shared) onSharedFollowUpClear?.();
+        else { setLocalNote(""); setLocalDue(""); }
+      }
+      setMessage("Follow-up created.");
     } catch { setError("Could not create follow-up. Your input is kept; please retry."); }
     finally { setAdding(false); }
   }
@@ -51,16 +91,18 @@ export function LeadFollowUps({ leadId, initialTasks, currentUserId }: { leadId:
     <h2 className="text-lg font-semibold">Open follow-ups ({tasks.length})</h2>
     <form onSubmit={add} noValidate className="mt-4 space-y-4" aria-busy={adding}>
       <fieldset disabled={adding || completing !== null} className="min-w-0 space-y-4">
-        <VoiceNoteButton
-          leadId={leadId}
-          getSnapshot={voiceSnapshot}
-          onApply={applyVoice}
-          capabilities={{ callNotes: false, followUp: true }}
-          disabled={adding || completing !== null}
-          controlClassName={button + " border border-primary bg-white text-primary"}
-        />
+        {!shared && (
+          <VoiceNoteButton
+            leadId={leadId}
+            getSnapshot={voiceSnapshot}
+            onApply={applyVoice}
+            capabilities={{ callNotes: false, followUp: true }}
+            disabled={adding || completing !== null}
+            controlClassName={button + " border border-primary bg-white text-primary"}
+          />
+        )}
         <label className="block text-sm font-medium">Follow-up note
-          <textarea className={`${control} min-h-24`} value={note} maxLength={2000} onChange={e => setNote(e.target.value)} />
+          <textarea className={`${control} min-h-24`} value={note} maxLength={2000} onChange={e => { setNote(e.target.value); setMessage(""); }} />
         </label>
         <label className="block min-w-0 text-sm font-medium">Due date and time
           <input className={control} type="datetime-local" value={due} onChange={e => setDue(e.target.value)} />
