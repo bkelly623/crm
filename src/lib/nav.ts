@@ -29,6 +29,7 @@ export const SALES_REP_NAV: NavItem[] = [
   { label: "Leaderboard", href: "/dashboard/leaderboard", icon: "trophy", roles: SALES_ROLES },
   { label: "Follow-ups", href: "/dashboard/tasks", icon: "clipboard", roles: SALES_ROLES },
   { label: "Dialer", href: "/dashboard/dialer", icon: "headphones", roles: SALES_ROLES },
+  { label: "Keypad", href: "/dashboard/keypad", icon: "phone", roles: SALES_ROLES },
   { label: "Leads", href: "/dashboard/leads", icon: "phone", roles: SALES_ROLES },
   { label: "Appointments", href: "/dashboard/appointments", icon: "calendar", roles: SALES_ROLES },
   { label: "Onboarding", href: "/dashboard/onboarding", icon: "onboarding", roles: SALES_ROLES },
